@@ -1,3 +1,4 @@
+import { cache } from "react";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { cookies, headers } from "next/headers";
@@ -5,10 +6,10 @@ import { prisma } from "./prisma";
 
 export const SESSION_COOKIE_NAME = "ff_session";
 const SESSION_DURATION_DAYS = 30;
-const BCRYPT_ROUNDS = 12;
+const BCRYPT_ROUNDS = 10;
 // Pre-computed dummy hash for constant-time login failure when user does not exist
 export const DUMMY_PASSWORD_HASH =
-  "$2b$12$C6UzMDM.H6dfI/f/IKcEeO7eL9lG7o4w2S/dG3N9F2K0rT9k3o6yK";
+  "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
 // Pure helpers (unit-testable without Next.js runtime)
 export function normalizeEmail(email: string): string {
@@ -167,7 +168,7 @@ export async function destroyCurrentSession(): Promise<void> {
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
-export async function getSessionAccount() {
+export const getSessionAccount = cache(async () => {
   const cookieStore = await cookies();
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!rawToken) return null;
@@ -196,9 +197,45 @@ export async function getSessionAccount() {
   }
 
   return session.user;
-}
+});
 
-export async function getCurrentSessionUser() {
+/**
+ * Lean session loader including settings + instrumentProfiles WITHOUT knownChords/skillMasteries
+ * so routes like Tuner, Learn, Fretboard, and Ear Training avoid heavy 4-table joins.
+ */
+export const getSessionWithProfiles = cache(async () => {
+  const cookieStore = await cookies();
+  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  if (!rawToken) return null;
+
+  const tokenHash = hashSessionToken(rawToken);
+  const session = await prisma.session.findUnique({
+    where: { tokenHash },
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          createdAt: true,
+          settings: true,
+          instrumentProfiles: true,
+        },
+      },
+    },
+  });
+
+  if (!session || session.expiresAt < new Date()) {
+    if (session) {
+      await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
+    }
+    return null;
+  }
+
+  return session.user;
+});
+
+export const getCurrentSessionUser = cache(async () => {
   const cookieStore = await cookies();
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!rawToken) return null;
@@ -233,4 +270,4 @@ export async function getCurrentSessionUser() {
   }
 
   return session.user;
-}
+});

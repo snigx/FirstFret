@@ -2,9 +2,11 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Guitar } from "lucide-react";
 
 export default function LoginPage() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -28,7 +30,8 @@ export default function LoginPage() {
         return;
       }
       const onboarded = data.user?.settings?.onboardingCompleted;
-      window.location.assign(onboarded ? "/dashboard" : "/onboarding");
+      router.replace(onboarded ? "/dashboard" : "/onboarding");
+      router.refresh();
     } catch {
       setError("Network error. Please try again.");
       setLoading(false);

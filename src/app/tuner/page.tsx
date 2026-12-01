@@ -1,4 +1,4 @@
-import { getCurrentSessionUser } from "@/lib/auth";
+import { getSessionWithProfiles } from "@/lib/auth";
 import { getDefaultTuningId } from "@/core/tunings/presets";
 import { AppShell } from "@/components/AppShell";
 import { GuestHeader } from "@/components/GuestHeader";
@@ -6,7 +6,7 @@ import { TunerClient } from "@/components/TunerClient";
 import { MetronomeDock } from "@/components/MetronomeWidget";
 
 export default async function TunerPage() {
-  const user = await getCurrentSessionUser();
+  const user = await getSessionWithProfiles();
 
   if (user && user.settings) {
     const activeInstrument = user.settings.activeInstrument;

@@ -1,4 +1,4 @@
-import { getCurrentSessionUser } from "@/lib/auth";
+import { getSessionWithProfiles } from "@/lib/auth";
 import {
   getDefaultTuningId,
   getTuningById,
@@ -14,7 +14,7 @@ export default async function FretboardPage({
 }: {
   searchParams: Promise<{ instrument?: string; tuning?: string }>;
 }) {
-  const user = await getCurrentSessionUser();
+  const user = await getSessionWithProfiles();
 
   if (user && user.settings) {
     const activeInstrument = user.settings.activeInstrument;

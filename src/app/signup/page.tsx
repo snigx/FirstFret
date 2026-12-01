@@ -2,9 +2,11 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Guitar } from "lucide-react";
 
 export default function SignupPage() {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -35,7 +37,8 @@ export default function SignupPage() {
         setLoading(false);
         return;
       }
-      window.location.assign("/onboarding");
+      router.replace("/onboarding");
+      router.refresh();
     } catch {
       setError("Network error. Please try again.");
       setLoading(false);

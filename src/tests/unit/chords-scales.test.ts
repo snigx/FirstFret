@@ -46,6 +46,39 @@ describe("Chord Catalog & Multi-Tuning Sounding Pitches", () => {
     expect(baritoneSpecs[0].noteName).toBe("D3");
   });
 
+  it("sorts default Guitar and Ukulele chord lists by practical usage (Beginner Essentials first)", () => {
+    const guitarChords = getAllChordsForFilter({
+      instrument: "GUITAR",
+      tuningId: "guitar-standard",
+    });
+    expect(guitarChords.slice(0, 8).map((c) => c.symbol)).toEqual([
+      "G",
+      "C",
+      "D",
+      "E",
+      "A",
+      "Em",
+      "Am",
+      "Dm",
+    ]);
+
+    const ukeChords = getAllChordsForFilter({
+      instrument: "UKULELE",
+      tuningId: "uke-standard",
+    });
+    expect(ukeChords.slice(0, 9).map((c) => c.symbol)).toEqual([
+      "C",
+      "F",
+      "G",
+      "A",
+      "D",
+      "Am",
+      "Em",
+      "Dm",
+      "G7",
+    ]);
+  });
+
   it("maps chords to svguitar data with mute (x), open (0), and barre positions", () => {
     const guitarD = getChordVoicings("D", "GUITAR", "guitar-standard")[0];
     const svgD = toSvguitarChordData(guitarD);

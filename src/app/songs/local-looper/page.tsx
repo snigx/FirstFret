@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
-import { getCurrentSessionUser } from "@/lib/auth";
+import { getSessionAccount } from "@/lib/auth";
 import { AppShell } from "@/components/AppShell";
 import { LocalLooperClient } from "@/components/LocalLooperClient";
 
 export default async function LocalLooperPage() {
-  const user = await getCurrentSessionUser();
+  const user = await getSessionAccount();
   if (!user) {
     redirect("/login");
   }

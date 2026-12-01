@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
-import { getCurrentSessionUser } from "@/lib/auth";
+import { getSessionWithProfiles } from "@/lib/auth";
+import { getCachedAllLessons } from "@/lib/catalog-cache";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
 import { LearnClient, type CurriculumLessonItem } from "@/components/LearnClient";
 
 export default async function LearnPage() {
-  const user = await getCurrentSessionUser();
+  const user = await getSessionWithProfiles();
   if (!user) {
     redirect("/login");
   }
@@ -22,9 +23,7 @@ export default async function LearnPage() {
   );
 
   const [allLessons, guitarProgress, ukeProgress] = await Promise.all([
-    prisma.lesson.findMany({
-      orderBy: [{ level: "asc" }, { moduleNumber: "asc" }, { lessonOrder: "asc" }],
-    }),
+    getCachedAllLessons(),
     guitarProfile
       ? prisma.userLessonProgress.findMany({
           where: { profileId: guitarProfile.id, completed: true },

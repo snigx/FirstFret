@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { getCurrentSessionUser } from "@/lib/auth";
+import { getSessionWithProfiles } from "@/lib/auth";
+import { getCachedLessonById } from "@/lib/catalog-cache";
 import { prisma } from "@/lib/prisma";
 import { getDefaultTuningId } from "@/core/tunings/presets";
 import { AppShell } from "@/components/AppShell";
@@ -13,7 +14,7 @@ export default async function LessonDetailPage({
 }: {
   params: Promise<{ instrument: string; lessonId: string }>;
 }) {
-  const user = await getCurrentSessionUser();
+  const user = await getSessionWithProfiles();
   if (!user) {
     redirect("/login");
   }
@@ -22,7 +23,7 @@ export default async function LessonDetailPage({
   }
 
   const { lessonId } = await params;
-  const lesson = await prisma.lesson.findUnique({ where: { id: lessonId } });
+  const lesson = await getCachedLessonById(lessonId);
   if (!lesson) {
     notFound();
   }

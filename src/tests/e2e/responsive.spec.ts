@@ -64,6 +64,7 @@ test.describe("Phase 5 — Diagnostic, Ear Training, Calibration & Multi-Device 
       }
     }
     await expect(page.getByText(/Round complete!/i)).toBeVisible();
+    await expect(page.getByText("Recent Ear Training Scores")).toBeVisible();
     await page.reload();
     await expect(page.getByText("Recent Ear Training Scores")).toBeVisible();
     await expect(page.getByText("CHORD QUALITY", { exact: true })).toBeVisible();
@@ -218,6 +219,7 @@ test.describe("Phase 5 — Diagnostic, Ear Training, Calibration & Multi-Device 
       .getByRole("link", { name: "Fretboard" })
       .click();
     await expect(page).toHaveURL(/\/fretboard/);
+    await expect(page.getByTestId("full-neck-fretboard")).toBeVisible();
 
     // Verify sticky fretboard labels & non-overlapping bottom string vs fret numbers
     const fretboardAudit = await page.evaluate(() => {

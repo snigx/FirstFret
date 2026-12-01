@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentSessionUser } from "@/lib/auth";
+import { getCachedPublicSongs } from "@/lib/catalog-cache";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
 import { SongsClient, type SongLibraryItem } from "@/components/SongsClient";
@@ -26,12 +27,14 @@ export default async function SongsPage({
     (p) => p.instrument === "UKULELE"
   );
 
-  const allSongs = await prisma.song.findMany({
-    where: {
-      OR: [{ isPublic: true }, { createdByUserId: user.id }],
-    },
-    orderBy: [{ level: "asc" }, { title: "asc" }],
-  });
+  const [publicSongs, customSongs] = await Promise.all([
+    getCachedPublicSongs(),
+    prisma.song.findMany({
+      where: { isPublic: false, createdByUserId: user.id },
+      orderBy: [{ level: "asc" }, { title: "asc" }],
+    }),
+  ]);
+  const allSongs = [...customSongs, ...publicSongs];
 
   const songsByInstrument: Record<"GUITAR" | "UKULELE", SongLibraryItem[]> = {
     GUITAR: allSongs.filter((s) => s.instrument === "GUITAR"),

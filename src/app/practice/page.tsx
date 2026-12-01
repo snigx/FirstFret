@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentSessionUser } from "@/lib/auth";
+import { getCachedPublicSongs } from "@/lib/catalog-cache";
 import { prisma } from "@/lib/prisma";
 import { getDefaultTuningId } from "@/core/tunings/presets";
 import { generateDailyRoutine } from "@/core/practice/routine";
@@ -40,23 +41,31 @@ export default async function PracticePage({
 
   const initialTuningId = initialTuningsByInstrument[activeInstrument];
 
-  const songs = await prisma.song.findMany({
-    where: {
-      instrument: activeInstrument,
-      OR: [{ isPublic: true }, { createdByUserId: user.id }],
-    },
-    select: {
-      id: true,
-      slug: true,
-      title: true,
-      artist: true,
-      instrument: true,
-      level: true,
-      requiredChords: true,
-      bpm: true,
-      isPublic: true,
-    },
-  });
+  const [publicSongs, customSongs] = await Promise.all([
+    getCachedPublicSongs(),
+    prisma.song.findMany({
+      where: {
+        instrument: activeInstrument,
+        isPublic: false,
+        createdByUserId: user.id,
+      },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        artist: true,
+        instrument: true,
+        level: true,
+        requiredChords: true,
+        bpm: true,
+        isPublic: true,
+      },
+    }),
+  ]);
+  const songs = [
+    ...customSongs,
+    ...publicSongs.filter((s) => s.instrument === activeInstrument),
+  ];
 
   const initialRoutine = generateDailyRoutine({
     instrument: activeInstrument,

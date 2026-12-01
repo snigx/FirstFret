@@ -67,15 +67,40 @@ export function LessonPlayerClient({
   const [unlockedMsg, setUnlockedMsg] = useState<string | null>(null);
   const [tipsOpen, setTipsOpen] = useState(true);
 
+  const content: Partial<LessonContentPayload> =
+    lesson.content && typeof lesson.content === "object"
+      ? lesson.content
+      : {};
+  const teachesChords = useMemo(
+    () => (Array.isArray(lesson.teachesChords) ? lesson.teachesChords : []),
+    [lesson.teachesChords]
+  );
+  const summary = content.summary ?? "";
+  const keyPoints = Array.isArray(content.keyPoints) ? content.keyPoints : [];
+  const troubleshootingTips = Array.isArray(content.troubleshootingTips)
+    ? content.troubleshootingTips
+    : [];
+  const pairedDrill = content.pairedDrill;
+  const pairedDrillChords = Array.isArray(pairedDrill?.chords)
+    ? pairedDrill.chords
+    : [];
+  const pathwayLinks = Array.isArray(content.pathwayLinks)
+    ? content.pathwayLinks
+    : [];
+  const tabData =
+    content.tabData && Array.isArray(content.tabData.notes)
+      ? content.tabData
+      : null;
+
   const chordCards = useMemo(
     () =>
-      lesson.teachesChords
+      teachesChords
         .map((symbol) => ({
           symbol,
           voicing: getChordVoicings(symbol, lesson.instrument, tuningId)[0],
         }))
         .filter((item) => Boolean(item.voicing)),
-    [lesson.teachesChords, lesson.instrument, tuningId]
+    [teachesChords, lesson.instrument, tuningId]
   );
 
   async function handleCompleteLesson() {
@@ -99,7 +124,7 @@ export function LessonPlayerClient({
     }
   }
 
-  const drillChordsParam = lesson.content.pairedDrill?.chords.join(",") ?? "";
+  const drillChordsParam = pairedDrillChords.join(",");
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -134,17 +159,19 @@ export function LessonPlayerClient({
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
           {lesson.title}
         </h1>
-        <p className="text-sm sm:text-base text-slate-400 leading-relaxed">
-          {lesson.content.summary}
-        </p>
+        {summary && (
+          <p className="text-sm sm:text-base text-slate-400 leading-relaxed">
+            {summary}
+          </p>
+        )}
       </div>
 
       {/* Key Practice Points */}
-      {lesson.content.keyPoints && lesson.content.keyPoints.length > 0 && (
+      {keyPoints.length > 0 && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 space-y-2.5">
           <h2 className="font-bold text-base">Key Technique Steps</h2>
           <ul className="space-y-2 text-sm text-slate-300 list-disc pl-5">
-            {lesson.content.keyPoints.map((pt, idx) => (
+            {keyPoints.map((pt, idx) => (
               <li key={idx}>{pt}</li>
             ))}
           </ul>
@@ -191,21 +218,20 @@ export function LessonPlayerClient({
       )}
 
       {/* Lazy-Loaded VexFlow TAB Snippet */}
-      {lesson.content.tabData && (
+      {tabData && tabData.notes.length > 0 && (
         <section className="space-y-2">
           <h2 className="font-bold text-base">
-            Interactive {lesson.content.tabData.lines}-Line TAB Reference
+            Interactive {tabData.lines}-Line TAB Reference
           </h2>
           <VexTabSnippet
-            lines={lesson.content.tabData.lines}
-            notes={lesson.content.tabData.notes}
+            lines={tabData.lines}
+            notes={tabData.notes}
           />
         </section>
       )}
 
       {/* Common Pitfalls / Troubleshooting Accordion */}
-      {lesson.content.troubleshootingTips &&
-        lesson.content.troubleshootingTips.length > 0 && (
+      {troubleshootingTips.length > 0 && (
           <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 overflow-hidden">
             <button
               type="button"
@@ -221,7 +247,7 @@ export function LessonPlayerClient({
             </button>
             {tipsOpen && (
               <div className="px-5 pb-4 space-y-2 text-sm text-slate-300 border-t border-slate-800 pt-3">
-                {lesson.content.troubleshootingTips.map((tip, i) => (
+                {troubleshootingTips.map((tip, i) => (
                   <p key={i} className="leading-relaxed">
                     • {tip}
                   </p>
@@ -249,7 +275,7 @@ export function LessonPlayerClient({
       )}
 
       {/* F17 Guided Pathway Links */}
-      {lesson.content.pathwayLinks && lesson.content.pathwayLinks.length > 0 && (
+      {pathwayLinks.length > 0 && (
         <section
           data-testid="lesson-pathway-links"
           className="rounded-2xl border border-brand-500/30 bg-brand-500/10 p-4 space-y-2.5"
@@ -258,7 +284,7 @@ export function LessonPlayerClient({
             Pathway Companions (Fretboard · Jam Tracks · Riff Repeater)
           </h2>
           <div className="flex flex-wrap gap-2">
-            {lesson.content.pathwayLinks.map((pl) => (
+            {pathwayLinks.map((pl) => (
               <Link
                 key={pl.href + pl.label}
                 href={pl.href}
@@ -273,18 +299,16 @@ export function LessonPlayerClient({
 
       {/* Action Bar: Paired Drill + Mark Lesson Complete */}
       <div className="flex flex-col sm:flex-row gap-3">
-        {lesson.content.pairedDrill && (
+        {pairedDrill && pairedDrillChords.length > 0 && (
           <Link
             href={`/practice?tab=${
-              lesson.content.pairedDrill.type === "SCALE_RUNNER"
-                ? "scale-runner"
-                : "omc"
+              pairedDrill.type === "SCALE_RUNNER" ? "scale-runner" : "omc"
             }${drillChordsParam ? `&chords=${encodeURIComponent(drillChordsParam)}` : ""}`}
             className="min-h-[48px] px-5 rounded-xl border border-brand-500 text-brand-400 hover:bg-brand-500/10 font-semibold text-sm flex items-center justify-center gap-2"
           >
             <Flame className="h-4 w-4" />
             <span>
-              Launch Paired Drill ({lesson.content.pairedDrill.chords.join(" ↔ ")})
+              Launch Paired Drill ({pairedDrillChords.join(" ↔ ")})
             </span>
           </Link>
         )}

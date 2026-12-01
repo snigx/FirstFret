@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentSessionUser } from "@/lib/auth";
+import { getSessionWithProfiles } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_JAM_PRESETS, type JamProgressionEntry, type JamStyle } from "@/core/jam/generator";
 import { getDefaultTuningId } from "@/core/tunings/presets";
@@ -7,7 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { JamTrackClient, type JamPresetRecord } from "@/components/JamTrackClient";
 
 export default async function JamPage() {
-  const user = await getCurrentSessionUser();
+  const user = await getSessionWithProfiles();
   if (!user) {
     redirect("/login");
   }

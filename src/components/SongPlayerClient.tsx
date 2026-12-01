@@ -125,7 +125,15 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
     [transposedDoc, song.instrument, simplificationMode]
   );
 
-  const totalBars = Math.max(1, doc.bars.length);
+  const safeBars = useMemo(
+    () => (Array.isArray(doc.bars) ? doc.bars : []),
+    [doc.bars]
+  );
+  const safeSections = useMemo(
+    () => (Array.isArray(doc.sections) ? doc.sections : []),
+    [doc.sections]
+  );
+  const totalBars = Math.max(1, safeBars.length);
   const clampedLoopEnd = Math.min(totalBars, Math.max(loopStartBar, loopEndBar));
 
   const timeSig: TimeSignature =
@@ -330,7 +338,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
   ]);
 
   const activeBar =
-    doc.bars.find((b) => b.barNumber === activeBarNumber) ?? doc.bars[0];
+    safeBars.find((b) => b.barNumber === activeBarNumber) ?? safeBars[0];
   const { nextBar: nextBarNumber } = getNextBarNumber(
     activeBarNumber,
     totalBars,
@@ -339,8 +347,8 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
     clampedLoopEnd
   );
   const nextBar =
-    doc.bars.find((b) => b.barNumber === nextBarNumber) ??
-    doc.bars[0] ??
+    safeBars.find((b) => b.barNumber === nextBarNumber) ??
+    safeBars[0] ??
     activeBar;
 
   const activeVoicing = activeBar
@@ -830,8 +838,13 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
               </span>
             </div>
 
+            {safeBars.length === 0 ? (
+              <div className="rounded-xl border border-slate-700 bg-surface-800/50 p-4 text-xs text-slate-400">
+                No chord bars found in this ChordPro chart yet.
+              </div>
+            ) : (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {doc.bars.map((bar) => {
+              {safeBars.map((bar) => {
                 const isActive = !isCountingIn && activeBarNumber === bar.barNumber;
                 const inLoop =
                   loopEnabled &&
@@ -882,11 +895,12 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
                 );
               })}
             </div>
+            )}
           </section>
 
           {/* ChordPro Lyric Sheet */}
           <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 space-y-5">
-            {doc.sections.map((section, sIdx) => (
+            {safeSections.map((section, sIdx) => (
               <div key={`${section.name}-${sIdx}`} className="space-y-2.5">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-brand-400">
                   {section.name}

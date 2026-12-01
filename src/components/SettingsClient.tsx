@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Volume2 } from "lucide-react";
+import { AlertTriangle, Eye, EyeOff, Lock, Volume2 } from "lucide-react";
 import { getAudioContext } from "@/audio/context";
 import { getMetronomeEngine } from "@/audio/metronome-engine";
 import { useAppStore } from "@/store/useAppStore";
@@ -38,8 +38,11 @@ export function SettingsClient({
   const [latencyOffset, setLatencyOffset] = useState(initialLatencyOffset);
   const [status, setStatus] = useState<string | null>(null);
 
+  const [changePwOpen, setChangePwOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [pwMessage, setPwMessage] = useState<string | null>(null);
   const [measuredLatencyMs, setMeasuredLatencyMs] = useState<number | null>(null);
   const [calibratingPingMs, setCalibratingPingMs] = useState<number | null>(null);
@@ -123,6 +126,9 @@ export function SettingsClient({
     if (res.ok) {
       setCurrentPassword("");
       setNewPassword("");
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setChangePwOpen(false);
       setPwMessage("Password updated. Other sessions have been signed out.");
     } else {
       setPwMessage(data.error || "Unable to update password.");
@@ -304,48 +310,129 @@ export function SettingsClient({
         </div>
       </form>
 
-      <form
-        onSubmit={handleChangePassword}
-        className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 space-y-4"
-      >
-        <h2 className="text-lg font-semibold">Change Password</h2>
-        <div className="space-y-1.5">
-          <label htmlFor="currentPassword" className="block text-sm font-medium">
-            Current Password
-          </label>
-          <input
-            id="currentPassword"
-            type="password"
-            required
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 text-sm"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label htmlFor="newPassword" className="block text-sm font-medium">
-            New Password
-          </label>
-          <input
-            id="newPassword"
-            type="password"
-            required
-            minLength={8}
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 text-sm"
-          />
-        </div>
-        <div className="flex items-center gap-3">
+      {!changePwOpen ? (
+        <div
+          data-testid="password-security-card"
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold flex items-center gap-2">
+              <Lock className="h-4 w-4 text-slate-400" />
+              <span>Password &amp; Security</span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Update your account password anytime (minimum 8 characters with a letter and number).
+            </p>
+            {pwMessage && (
+              <p className="text-sm text-emerald-400 font-medium pt-1">{pwMessage}</p>
+            )}
+          </div>
           <button
-            type="submit"
-            className="min-h-[44px] px-6 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-surface-800 text-sm font-semibold"
+            type="button"
+            data-testid="open-change-password-btn"
+            onClick={() => {
+              setPwMessage(null);
+              setChangePwOpen(true);
+            }}
+            className="min-h-[44px] min-w-[44px] px-5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-surface-800 text-sm font-semibold shrink-0"
           >
-            Update Password
+            Change Password
           </button>
-          {pwMessage && <span className="text-sm text-brand-400">{pwMessage}</span>}
         </div>
-      </form>
+      ) : (
+        <form
+          onSubmit={handleChangePassword}
+          data-testid="change-password-form"
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">Change Password</h2>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="currentPassword" className="block text-sm font-medium">
+              Current Password
+            </label>
+            <div className="relative">
+              <input
+                id="currentPassword"
+                type={showCurrentPassword ? "text" : "password"}
+                required
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent pl-3.5 pr-12 text-sm"
+              />
+              <button
+                type="button"
+                aria-label={showCurrentPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowCurrentPassword((v) => !v)}
+                className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-200"
+              >
+                {showCurrentPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="newPassword" className="block text-sm font-medium">
+              New Password
+            </label>
+            <div className="relative">
+              <input
+                id="newPassword"
+                type={showNewPassword ? "text" : "password"}
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent pl-3.5 pr-12 text-sm"
+              />
+              <button
+                type="button"
+                aria-label={showNewPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowNewPassword((v) => !v)}
+                className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-200"
+              >
+                {showNewPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              className="min-h-[44px] px-6 rounded-xl bg-brand-500 hover:bg-brand-600 text-sm font-semibold text-white"
+            >
+              Update Password
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentPassword("");
+                setNewPassword("");
+                setShowCurrentPassword(false);
+                setShowNewPassword(false);
+                setPwMessage(null);
+                setChangePwOpen(false);
+              }}
+              className="min-h-[44px] px-5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-surface-800 text-sm font-semibold"
+            >
+              Cancel
+            </button>
+            {pwMessage && <span className="text-sm text-brand-400">{pwMessage}</span>}
+          </div>
+        </form>
+      )}
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 flex items-center justify-between gap-4">
         <div>

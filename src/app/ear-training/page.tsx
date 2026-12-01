@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
-import { getCurrentSessionUser } from "@/lib/auth";
+import { getSessionWithProfiles } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getDefaultTuningId } from "@/core/tunings/presets";
 import { AppShell } from "@/components/AppShell";
 import { EarTrainingClient } from "@/components/EarTrainingClient";
 
 export default async function EarTrainingPage() {
-  const user = await getCurrentSessionUser();
+  const user = await getSessionWithProfiles();
   if (!user) {
     redirect("/login");
   }

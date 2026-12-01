@@ -1,5 +1,3 @@
-import guitarDbRaw from "@tombatossals/chords-db/lib/guitar.json";
-import ukuleleDbRaw from "@tombatossals/chords-db/lib/ukulele.json";
 import { getTuningById, type InstrumentKey, type TuningPreset } from "../tunings/presets";
 
 export interface RawChordPosition {
@@ -23,8 +21,24 @@ interface RawChordDb {
   chords: Record<string, RawChordEntry[]>;
 }
 
-const guitarDb = guitarDbRaw as unknown as RawChordDb;
-const ukuleleDb = ukuleleDbRaw as unknown as RawChordDb;
+let cachedGuitarDb: RawChordDb | null = null;
+let cachedUkuleleDb: RawChordDb | null = null;
+
+function getGuitarDb(): RawChordDb {
+  if (!cachedGuitarDb) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    cachedGuitarDb = require("@tombatossals/chords-db/lib/guitar.json") as RawChordDb;
+  }
+  return cachedGuitarDb;
+}
+
+function getUkuleleDb(): RawChordDb {
+  if (!cachedUkuleleDb) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    cachedUkuleleDb = require("@tombatossals/chords-db/lib/ukulele.json") as RawChordDb;
+  }
+  return cachedUkuleleDb;
+}
 
 export const CHORD_ROOTS = [
   "C",
@@ -224,17 +238,19 @@ function getRawPositions(
   tuningId: string
 ): RawChordPosition[] {
   if (instrument === "GUITAR") {
+    const db = getGuitarDb();
     if (quality === "5") {
       const symbol = `${root}5`;
       if (POWER_CHORD_SHAPES[symbol]) return POWER_CHORD_SHAPES[symbol];
     }
     const dbKey = GUITAR_DB_KEY_MAP[root] ?? "C";
-    const entries = guitarDb.chords[dbKey] ?? [];
+    const entries = db.chords[dbKey] ?? [];
     const found = entries.find((e) => e.suffix === quality);
     if (found) return found.positions;
   } else {
     // Baritone Ukulele (D3-G3-B3-E4) uses top 4 strings of Guitar shapes where >= 3 strings ring
     if (tuningId === "uke-baritone") {
+      const guitarDb = getGuitarDb();
       const dbKey = GUITAR_DB_KEY_MAP[root] ?? "C";
       const entries = guitarDb.chords[dbKey] ?? [];
       const found = entries.find((e) => e.suffix === quality);
@@ -260,7 +276,7 @@ function getRawPositions(
     }
 
     const dbKey = UKE_DB_KEY_MAP[root] ?? "C";
-    const entries = ukuleleDb.chords[dbKey] ?? [];
+    const entries = getUkuleleDb().chords[dbKey] ?? [];
     const found = entries.find((e) => e.suffix === quality);
     if (found) return found.positions;
   }
@@ -268,7 +284,7 @@ function getRawPositions(
   // Fallback for guitar qualities missing in chords-db (e.g., Cadd9 -> add9)
   if (instrument === "GUITAR") {
     const dbKey = GUITAR_DB_KEY_MAP[root] ?? "C";
-    const entries = guitarDb.chords[dbKey] ?? [];
+    const entries = getGuitarDb().chords[dbKey] ?? [];
     const fallback = entries.find(
       (e) => e.suffix === quality.replace(/^add/, "add") || e.suffix === "major"
     );
@@ -311,19 +327,97 @@ export function getChordVoicings(
   }));
 }
 
+export const BEGINNER_ESSENTIAL_SYMBOLS: Record<InstrumentKey, readonly string[]> = {
+  GUITAR: ["G", "C", "D", "E", "A", "Em", "Am", "Dm"],
+  UKULELE: ["C", "F", "G", "A", "D", "Am", "Em", "Dm", "G7"],
+};
+
+const COMMON_SONG_SYMBOLS: Record<InstrumentKey, readonly string[]> = {
+  GUITAR: ["F", "Bm", "Cmaj7", "Fmaj7", "G7", "D7", "A7", "E7", "C7", "B7"],
+  UKULELE: ["Bb", "E", "Bm", "C7", "F7", "A7", "D7", "E7", "Cmaj7", "Fmaj7"],
+};
+
+const QUALITY_ORDER = [
+  "major",
+  "minor",
+  "7",
+  "maj7",
+  "m7",
+  "sus2",
+  "sus4",
+  "5",
+  "dim",
+] as const;
+
+const NATURAL_ROOT_ORDER = ["C", "D", "E", "F", "G", "A", "B"] as const;
+
+export type ChordSortMode = "usage" | "major-first" | "alpha";
+
+function getRootNaturalRank(root: string): number {
+  const natIdx = NATURAL_ROOT_ORDER.indexOf(
+    root as (typeof NATURAL_ROOT_ORDER)[number]
+  );
+  if (natIdx >= 0) return natIdx;
+  const fullIdx = CHORD_ROOTS.indexOf(root as ChordRoot);
+  return 20 + (fullIdx >= 0 ? fullIdx : 99);
+}
+
+function getQualityRank(quality: string): number {
+  const idx = QUALITY_ORDER.indexOf(quality as (typeof QUALITY_ORDER)[number]);
+  return idx >= 0 ? idx : 99;
+}
+
+/**
+ * Sorts chords in practical beginner/songwriting order:
+ * Tier 1 Essentials -> Tier 2 Common -> Remaining by quality with natural roots before sharps/flats.
+ */
+export function sortChordsByUsage(
+  chords: ChordVoicing[],
+  instrument: InstrumentKey
+): ChordVoicing[] {
+  const tier1 = BEGINNER_ESSENTIAL_SYMBOLS[instrument];
+  const tier2 = COMMON_SONG_SYMBOLS[instrument];
+
+  const rankOf = (c: ChordVoicing): [number, number, number] => {
+    const t1 = tier1.indexOf(c.symbol);
+    if (t1 >= 0) return [0, t1, 0];
+    const t2 = tier2.indexOf(c.symbol);
+    if (t2 >= 0) return [1, t2, 0];
+    return [2, getQualityRank(c.quality), getRootNaturalRank(c.root)];
+  };
+
+  return [...chords].sort((a, b) => {
+    const [ta, qa, ra] = rankOf(a);
+    const [tb, qb, rb] = rankOf(b);
+    return ta - tb || qa - qb || ra - rb;
+  });
+}
+
 export function getAllChordsForFilter(params: {
   instrument: InstrumentKey;
   tuningId: string;
   root?: string;
   quality?: string;
+  qualities?: string[];
   query?: string;
+  sortBy?: ChordSortMode;
 }): ChordVoicing[] {
-  const { instrument, tuningId, root, quality, query } = params;
+  const {
+    instrument,
+    tuningId,
+    root,
+    quality,
+    qualities: qualityList,
+    query,
+    sortBy = "usage",
+  } = params;
   const roots = root && root !== "ALL" ? [root] : [...CHORD_ROOTS];
   const qualities =
-    quality && quality !== "ALL"
-      ? [quality]
-      : CHORD_QUALITIES.map((q) => q.id);
+    qualityList && qualityList.length > 0
+      ? qualityList
+      : quality && quality !== "ALL"
+        ? [quality]
+        : CHORD_QUALITIES.map((q) => q.id);
 
   const normalizedQuery = query?.trim().toLowerCase() ?? "";
   const results: ChordVoicing[] = [];
@@ -344,7 +438,17 @@ export function getAllChordsForFilter(params: {
     }
   }
 
-  return results;
+  if (sortBy === "alpha") {
+    return results;
+  }
+  if (sortBy === "major-first") {
+    return [...results].sort((a, b) => {
+      const qDiff = getQualityRank(a.quality) - getQualityRank(b.quality);
+      if (qDiff !== 0) return qDiff;
+      return getRootNaturalRank(a.root) - getRootNaturalRank(b.root);
+    });
+  }
+  return sortChordsByUsage(results, instrument);
 }
 
 /**

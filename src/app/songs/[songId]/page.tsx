@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { getCurrentSessionUser } from "@/lib/auth";
+import { getSessionAccount } from "@/lib/auth";
+import { getCachedPublicSongById } from "@/lib/catalog-cache";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
 import { SongPlayerClient } from "@/components/SongPlayerClient";
@@ -9,7 +10,7 @@ export default async function SongDetailPage({
 }: {
   params: Promise<{ songId: string }>;
 }) {
-  const user = await getCurrentSessionUser();
+  const user = await getSessionAccount();
   if (!user) {
     redirect("/login");
   }
@@ -18,7 +19,9 @@ export default async function SongDetailPage({
   }
 
   const { songId } = await params;
-  const song = await prisma.song.findUnique({ where: { id: songId } });
+  const song =
+    (await getCachedPublicSongById(songId)) ??
+    (await prisma.song.findUnique({ where: { id: songId } }));
   if (!song || (!song.isPublic && song.createdByUserId !== user.id)) {
     notFound();
   }

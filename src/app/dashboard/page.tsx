@@ -13,6 +13,7 @@ import {
   Sliders,
 } from "lucide-react";
 import { getCurrentSessionUser } from "@/lib/auth";
+import { getCachedAllLessons, getCachedPublicSongs } from "@/lib/catalog-cache";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
 import { Week1SurvivalCard } from "@/components/Week1SurvivalCard";
@@ -38,20 +39,17 @@ export default async function DashboardPage() {
     ? getTuningById(activeProfile.activeTuningId)
     : undefined;
 
-  const [recommendedLessons, songs, recentDrills, completedLessonsCount, earScores] =
+  const targetLevel = activeProfile?.level ?? "BEGINNER";
+
+  const [allLessons, publicSongs, customSongs, recentDrills, completedLessonsCount, earScores] =
     await Promise.all([
-      prisma.lesson.findMany({
-        where: {
-          instrument: activeInstrument,
-          level: activeProfile?.level ?? "BEGINNER",
-        },
-        orderBy: [{ moduleNumber: "asc" }, { lessonOrder: "asc" }],
-        take: 3,
-      }),
+      getCachedAllLessons(),
+      getCachedPublicSongs(),
       prisma.song.findMany({
         where: {
           instrument: activeInstrument,
-          OR: [{ isPublic: true }, { createdByUserId: user.id }],
+          isPublic: false,
+          createdByUserId: user.id,
         },
         select: {
           id: true,
@@ -86,6 +84,17 @@ export default async function DashboardPage() {
       }),
     ]);
 
+  const recommendedLessons = allLessons
+    .filter(
+      (l) => l.instrument === activeInstrument && l.level === targetLevel
+    )
+    .sort((a, b) => a.moduleNumber - b.moduleNumber || a.lessonOrder - b.lessonOrder)
+    .slice(0, 3);
+
+  const songs = [
+    ...customSongs,
+    ...publicSongs.filter((s) => s.instrument === activeInstrument),
+  ];
   const knownChordNames = activeProfile?.knownChords.map((c) => c.chordName) ?? [];
   const { playable: playableSongs } = filterPlayableSongs(songs, knownChordNames);
   const earAccuracy =

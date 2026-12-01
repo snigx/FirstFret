@@ -14,19 +14,18 @@ function writeSineWav(filePath: string, frequencyHz: number, durationSec = 3, sa
   buffer.writeUInt32LE(36 + dataSize, 4);
   buffer.write("WAVE", 8);
   buffer.write("fmt ", 12);
-  buffer.writeUInt32LE(16, 16); // PCM chunk size
-  buffer.writeUInt16LE(1, 20); // PCM format
-  buffer.writeUInt16LE(1, 22); // mono
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
   buffer.writeUInt32LE(sampleRate, 24);
-  buffer.writeUInt32LE(sampleRate * 2, 28); // byte rate
-  buffer.writeUInt16LE(2, 32); // block align
-  buffer.writeUInt16LE(16, 34); // bits per sample
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
   buffer.write("data", 36);
   buffer.writeUInt32LE(dataSize, 40);
 
   const amplitude = 0.55;
   for (let i = 0; i < numSamples; i++) {
-    // 5ms fade-in/fade-out at boundaries to prevent loop clicks
     const fadeSamples = Math.floor(0.005 * sampleRate);
     let env = 1;
     if (i < fadeSamples) env = i / fadeSamples;
@@ -69,10 +68,13 @@ test.describe("Phase 2 — Guitar & Ukulele Tuner + Precision Metronome", () => 
       await expect(page.getByTestId("tuner-root")).toHaveAttribute("data-hydrated", "true");
 
       await expect(page.getByTestId("headstock-guitar")).toBeVisible();
-      await page.getByTestId("tuner-mic-toggle").click();
+      const micToggle = page.getByTestId("tuner-mic-toggle");
+      if ((await micToggle.innerText()).includes("Tap to Start")) {
+        await micToggle.click();
+      }
 
       await expect(page.getByTestId("tuner-note")).toHaveText("E2");
-      await expect(page.getByTestId("tuner-guidance")).toContainText("In Tune!");
+      await expect(page.getByTestId("tuner-guidance")).toContainText(/IN TUNE/i);
 
       const centsText = await page.getByTestId("tuner-cents").innerText();
       const centsNum = parseInt(centsText, 10);
@@ -80,7 +82,7 @@ test.describe("Phase 2 — Guitar & Ukulele Tuner + Precision Metronome", () => 
 
       await page.getByTestId("tuner-mic-toggle").click();
       await expect(page.getByTestId("tuner-mic-toggle")).toContainText(
-        "Start Microphone"
+        "Tap to Start Tuning"
       );
     } finally {
       await browser.close();
@@ -108,9 +110,12 @@ test.describe("Phase 2 — Guitar & Ukulele Tuner + Precision Metronome", () => 
         "uke-standard"
       );
 
-      await page.getByTestId("tuner-mic-toggle").click();
+      const micToggle = page.getByTestId("tuner-mic-toggle");
+      if ((await micToggle.innerText()).includes("Tap to Start")) {
+        await micToggle.click();
+      }
       await expect(page.getByTestId("tuner-note")).toHaveText("G4");
-      await expect(page.getByTestId("tuner-guidance")).toContainText("In Tune!");
+      await expect(page.getByTestId("tuner-guidance")).toContainText(/IN TUNE/i);
 
       const centsText = await page.getByTestId("tuner-cents").innerText();
       const centsNum = parseInt(centsText, 10);
@@ -136,7 +141,10 @@ test.describe("Phase 2 — Guitar & Ukulele Tuner + Precision Metronome", () => 
       await expect(page.getByTestId("tuner-root")).toHaveAttribute("data-hydrated", "true");
 
       await page.getByRole("button", { name: "Ukulele" }).click();
-      await page.getByTestId("tuner-mic-toggle").click();
+      const micToggle = page.getByTestId("tuner-mic-toggle");
+      if ((await micToggle.innerText()).includes("Tap to Start")) {
+        await micToggle.click();
+      }
 
       await expect(page.getByTestId("octave-warning")).toBeVisible();
       await expect(page.getByTestId("octave-warning")).toContainText(
@@ -170,9 +178,13 @@ test.describe("Phase 2 — Guitar & Ukulele Tuner + Precision Metronome", () => 
     await page.getByTestId("tuner-mic-toggle").click();
     await expect(page.getByTestId("mic-fallback")).toBeVisible();
 
-    // Manual Ear-Training mode still works when mic is denied
+    // Tapping a peg plays ear tone and shows dismissible locked string chip in headstock header
     await page.getByTestId("peg-string-6").click();
-    await expect(page.getByText(/Locked to String 6/i)).toBeVisible();
+    await expect(page.getByTestId("locked-string-chip")).toContainText("Locked: E2");
+
+    // 3x3 vs 6-in-line headstock layout toggle works cleanly
+    await page.getByRole("button", { name: "6-in-line", exact: true }).click();
+    await page.getByRole("button", { name: "3x3", exact: true }).click();
 
     // Metronome dock opens and runs cleanly
     await page.getByTestId("metronome-dock-toggle").click();
@@ -227,8 +239,14 @@ test.describe("Phase 2 — Guitar & Ukulele Tuner + Precision Metronome", () => 
       "true"
     );
 
-    // Switch to Ukulele, choose uke-low-g, persist, switch to Guitar, reload, and switch back
-    await page.getByRole("group", { name: "Tuner Instrument" }).getByRole("button", { name: "Ukulele" }).click();
+    // Signed-in /tuner hides duplicate in-page instrument switcher and updates dynamic title via sidebar switcher
+    await expect(
+      page.getByRole("group", { name: "Tuner Instrument" })
+    ).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Guitar Tuner" })).toBeVisible();
+
+    await page.getByRole("group", { name: "Select Instrument" }).getByRole("button", { name: "Ukulele" }).click();
+    await expect(page.getByRole("heading", { name: "Ukulele Tuner" })).toBeVisible();
     const savePromise = page.waitForResponse(
       (res) =>
         res.url().includes("/api/me/profile/ukulele") &&
@@ -242,7 +260,7 @@ test.describe("Phase 2 — Guitar & Ukulele Tuner + Precision Metronome", () => 
         res.url().includes("/api/me/settings") &&
         res.request().method() === "PATCH"
     );
-    await page.getByRole("group", { name: "Tuner Instrument" }).getByRole("button", { name: "Guitar" }).click();
+    await page.getByRole("group", { name: "Select Instrument" }).getByRole("button", { name: "Guitar" }).click();
     await guitarSave;
     await expect(page.getByTestId("tuning-preset-select")).toHaveValue(
       "guitar-standard"
@@ -290,7 +308,10 @@ test.describe("Phase 2 — Guitar & Ukulele Tuner + Precision Metronome", () => 
       "data-hydrated",
       "true"
     );
-    await page.getByTestId("tuner-mic-toggle").click();
+    const micBtn = page.getByTestId("tuner-mic-toggle");
+    if ((await micBtn.innerText()).includes("Tap to Start")) {
+      await micBtn.click();
+    }
     // Navigate client-side (SPA transition keeps window alive while TunerClient unmounts)
     await page
       .getByTestId("desktop-sidebar")

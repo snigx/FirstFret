@@ -450,26 +450,28 @@ export function FretboardClient({
             </button>
           </div>
 
-          <div className="flex rounded-xl bg-slate-200 dark:bg-surface-800 p-1">
-            {(["GUITAR", "UKULELE"] as InstrumentKey[]).map((inst) => (
-              <button
-                key={inst}
-                type="button"
-                onClick={() => {
-                  setInstrument(inst);
-                  setTuningId(getDefaultTuningId(inst));
-                  setStoreInstrument(inst);
-                }}
-                className={`min-h-[44px] px-4 rounded-lg text-sm font-semibold transition-colors ${
-                  instrument === inst
-                    ? "bg-brand-500 text-white"
-                    : "text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                {inst === "GUITAR" ? "Guitar" : "Ukulele"}
-              </button>
-            ))}
-          </div>
+          {isGuest && (
+            <div className="flex rounded-xl bg-slate-200 dark:bg-surface-800 p-1">
+              {(["GUITAR", "UKULELE"] as InstrumentKey[]).map((inst) => (
+                <button
+                  key={inst}
+                  type="button"
+                  onClick={() => {
+                    setInstrument(inst);
+                    setTuningId(getDefaultTuningId(inst));
+                    setStoreInstrument(inst);
+                  }}
+                  className={`min-h-[44px] px-4 rounded-lg text-sm font-semibold transition-colors ${
+                    instrument === inst
+                      ? "bg-brand-500 text-white"
+                      : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  {inst === "GUITAR" ? "Guitar" : "Ukulele"}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

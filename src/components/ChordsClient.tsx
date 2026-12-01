@@ -14,11 +14,13 @@ import {
   X,
 } from "lucide-react";
 import {
+  BEGINNER_ESSENTIAL_SYMBOLS,
   CHORD_QUALITIES,
   CHORD_ROOTS,
   getAllChordsForFilter,
   getChordVoicings,
   getVoicingSoundSpecs,
+  type ChordSortMode,
   type ChordVoicing,
 } from "@/core/chords/catalog";
 import {
@@ -182,6 +184,11 @@ export function ChordsClient({
   });
   const [rootFilter, setRootFilter] = useState<string>("ALL");
   const [qualityFilter, setQualityFilter] = useState<string>("ALL");
+  const [categoryFilter, setCategoryFilter] = useState<
+    "ALL" | "ESSENTIALS" | "MAJOR" | "MINOR" | "SEVENTH_JAZZ" | "SUS_POWER" | "KNOWN"
+  >("ALL");
+  const [sortMode, setSortMode] = useState<ChordSortMode>("usage");
+  const [visibleCount, setVisibleCount] = useState<number>(36);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [transitionFrom, setTransitionFrom] = useState<string>(
     initialInstrument === "UKULELE" ? "F" : "G"
@@ -211,19 +218,56 @@ export function ChordsClient({
 
   const activePreset = getTuningById(tuningId) ?? presets[0];
 
-  const chords = useMemo(
-    () =>
-      getAllChordsForFilter({
-        instrument,
-        tuningId: activePreset.id,
-        root: rootFilter,
-        quality: qualityFilter,
-        query: searchQuery,
-      }),
-    [instrument, activePreset.id, rootFilter, qualityFilter, searchQuery]
+  const knownList = useMemo(
+    () => knownByInstrument[instrument] ?? [],
+    [knownByInstrument, instrument]
   );
 
-  const knownList = knownByInstrument[instrument] ?? [];
+  const chords = useMemo(() => {
+    const categoryQualities =
+      categoryFilter === "MAJOR"
+        ? ["major"]
+        : categoryFilter === "MINOR"
+          ? ["minor"]
+          : categoryFilter === "SEVENTH_JAZZ"
+            ? ["7", "maj7", "m7"]
+            : categoryFilter === "SUS_POWER"
+              ? ["sus2", "sus4", "5"]
+              : undefined;
+
+    const base = getAllChordsForFilter({
+      instrument,
+      tuningId: activePreset.id,
+      root: rootFilter,
+      quality: qualityFilter,
+      qualities: categoryQualities,
+      query: searchQuery,
+      sortBy: sortMode,
+    });
+
+    if (categoryFilter === "ESSENTIALS") {
+      const essentials = new Set(BEGINNER_ESSENTIAL_SYMBOLS[instrument]);
+      return base.filter((c) => essentials.has(c.symbol));
+    }
+    if (categoryFilter === "KNOWN") {
+      const knownSet = new Set(knownList);
+      return base.filter((c) => knownSet.has(c.symbol));
+    }
+    return base;
+  }, [
+    instrument,
+    activePreset.id,
+    rootFilter,
+    qualityFilter,
+    categoryFilter,
+    searchQuery,
+    sortMode,
+    knownList,
+  ]);
+
+  useEffect(() => {
+    setVisibleCount(36);
+  }, [instrument, categoryFilter, rootFilter, qualityFilter, searchQuery, sortMode]);
 
   function handleInstrumentChange(next: InstrumentKey) {
     setInstrument(next);
@@ -286,7 +330,7 @@ export function ChordsClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            Interactive Chord Library
+            {instrument === "GUITAR" ? "Guitar" : "Ukulele"} Chord Library
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             {activePreset.name} · {knownList.length} known chords
@@ -295,26 +339,28 @@ export function ChordsClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Chord Library Instrument"
-            className="flex rounded-xl bg-slate-200 dark:bg-surface-800 p-1"
-          >
-            {(["GUITAR", "UKULELE"] as InstrumentKey[]).map((inst) => (
-              <button
-                key={inst}
-                type="button"
-                onClick={() => handleInstrumentChange(inst)}
-                className={`min-h-[44px] px-4 rounded-lg text-sm font-semibold transition-colors ${
-                  instrument === inst
-                    ? "bg-brand-500 text-white"
-                    : "text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                {inst === "GUITAR" ? "Guitar" : "Ukulele"}
-              </button>
-            ))}
-          </div>
+          {isGuest && (
+            <div
+              role="group"
+              aria-label="Chord Library Instrument"
+              className="flex rounded-xl bg-slate-200 dark:bg-surface-800 p-1"
+            >
+              {(["GUITAR", "UKULELE"] as InstrumentKey[]).map((inst) => (
+                <button
+                  key={inst}
+                  type="button"
+                  onClick={() => handleInstrumentChange(inst)}
+                  className={`min-h-[44px] px-4 rounded-lg text-sm font-semibold transition-colors ${
+                    instrument === inst
+                      ? "bg-brand-500 text-white"
+                      : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  {inst === "GUITAR" ? "Guitar" : "Ukulele"}
+                </button>
+              ))}
+            </div>
+          )}
 
           <Link
             href={`/fretboard?instrument=${instrument.toLowerCase()}&tuning=${encodeURIComponent(
@@ -329,9 +375,46 @@ export function ChordsClient({
         </div>
       </div>
 
+      {/* One-Tap Chord Family Category Pills */}
+      <div
+        className="flex flex-wrap gap-2"
+        role="tablist"
+        aria-label="Chord Categories"
+      >
+        {(
+          [
+            { id: "ALL", label: "All (Most Used)" },
+            { id: "ESSENTIALS", label: "Essentials" },
+            { id: "MAJOR", label: "Major" },
+            { id: "MINOR", label: "Minor" },
+            { id: "SEVENTH_JAZZ", label: "7th & Jazz" },
+            { id: "SUS_POWER", label: "Sus & Power" },
+            ...(!isGuest ? [{ id: "KNOWN" as const, label: `My Known (${knownList.length})` }] : []),
+          ] as const
+        ).map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            role="tab"
+            aria-selected={categoryFilter === cat.id}
+            onClick={() => {
+              setCategoryFilter(cat.id);
+              setQualityFilter("ALL");
+            }}
+            className={`min-h-[44px] px-4 rounded-xl border text-xs sm:text-sm font-semibold transition-colors ${
+              categoryFilter === cat.id
+                ? "border-brand-500 bg-brand-500 text-white"
+                : "border-slate-300 dark:border-slate-700 bg-white dark:bg-surface-900 text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            {cat.label}
+          </button>
+        ))}
+      </div>
+
       {/* Filter Bar */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-4 space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="relative">
             <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -384,6 +467,17 @@ export function ChordsClient({
               </option>
             ))}
           </select>
+
+          <select
+            aria-label="Sort Chords"
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value as ChordSortMode)}
+            className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-surface-800 px-3 text-sm"
+          >
+            <option value="usage">Sort: Most Used</option>
+            <option value="major-first">Sort: Major First</option>
+            <option value="alpha">Sort: A–Z by Root</option>
+          </select>
         </div>
       </div>
 
@@ -435,17 +529,84 @@ export function ChordsClient({
       </section>
 
       {/* Chord Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {chords.slice(0, 36).map((chord) => (
-          <ChordCard
-            key={`${chord.instrument}-${chord.symbol}`}
-            baseChord={chord}
-            tuningId={activePreset.id}
-            isKnown={knownList.includes(chord.symbol)}
-            onToggleKnown={handleToggleKnown}
-          />
-        ))}
-      </div>
+      {(() => {
+        const visibleChords = chords.slice(0, visibleCount);
+        const showGroupedSections =
+          categoryFilter === "ALL" &&
+          sortMode === "usage" &&
+          rootFilter === "ALL" &&
+          qualityFilter === "ALL" &&
+          !searchQuery.trim();
+        const essentialsSet = new Set(BEGINNER_ESSENTIAL_SYMBOLS[instrument]);
+        const essentialCards = showGroupedSections
+          ? visibleChords.filter((c) => essentialsSet.has(c.symbol))
+          : [];
+        const remainingCards = showGroupedSections
+          ? visibleChords.filter((c) => !essentialsSet.has(c.symbol))
+          : visibleChords;
+
+        return (
+          <div className="space-y-6">
+            {essentialCards.length > 0 && (
+              <section className="space-y-3" data-testid="chord-essentials-section">
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-full bg-brand-500/15 text-brand-400 text-xs font-bold uppercase tracking-wider">
+                    Beginner Essentials
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    Start with these {essentialCards.length} most-played song chords
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {essentialCards.map((chord) => (
+                    <ChordCard
+                      key={`${chord.instrument}-${chord.symbol}`}
+                      baseChord={chord}
+                      tuningId={activePreset.id}
+                      isKnown={knownList.includes(chord.symbol)}
+                      onToggleKnown={handleToggleKnown}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {remainingCards.length > 0 && (
+              <section className="space-y-3" data-testid="chord-library-section">
+                {essentialCards.length > 0 && (
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    More Chords ({chords.length - essentialCards.length})
+                  </h2>
+                )}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {remainingCards.map((chord) => (
+                    <ChordCard
+                      key={`${chord.instrument}-${chord.symbol}`}
+                      baseChord={chord}
+                      tuningId={activePreset.id}
+                      isKnown={knownList.includes(chord.symbol)}
+                      onToggleKnown={handleToggleKnown}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {visibleCount < chords.length && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  data-testid="load-more-chords-btn"
+                  onClick={() => setVisibleCount((c) => c + 36)}
+                  className="min-h-[44px] px-6 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-brand-500 text-sm font-semibold"
+                >
+                  Show More Chords (showing {visibleChords.length} of {chords.length})
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Guest Modal for Saving Progress */}
       {showSignupPrompt && (
