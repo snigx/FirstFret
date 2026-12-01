@@ -67,12 +67,25 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
   const streamRef = useRef<MediaStream | null>(null);
   const micCtxRef = useRef<AudioContext | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
+  const calibrationCtxRef = useRef<AudioContext | null>(null);
+  const calibrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const micSeqRef = useRef(0);
   const isMountedRef = useRef(true);
   const latencyRef = useRef(audioLatencyOffsetMs);
   latencyRef.current = audioLatencyOffsetMs;
   const calibratingRef = useRef(calibrating);
   calibratingRef.current = calibrating;
+
+  const cleanupCalibrationResources = useCallback(() => {
+    if (calibrationTimerRef.current) {
+      clearTimeout(calibrationTimerRef.current);
+      calibrationTimerRef.current = null;
+    }
+    if (calibrationCtxRef.current && calibrationCtxRef.current.state !== "closed") {
+      void calibrationCtxRef.current.close().catch(() => {});
+    }
+    calibrationCtxRef.current = null;
+  }, []);
 
   const stopMic = useCallback(() => {
     micSeqRef.current += 1;
@@ -94,11 +107,12 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      cleanupCalibrationResources();
       engineRef.current?.destroy();
       engineRef.current = null;
       stopMic();
     };
-  }, [stopMic]);
+  }, [cleanupCalibrationResources, stopMic]);
 
   const recordStrumEvent = useCallback((onsetMs: number) => {
     if (calibratingRef.current) {
@@ -282,6 +296,7 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
   }, [running, bpm, mode, instrument, audioLatencyOffsetMs]);
 
   async function run4ClickCalibration() {
+    cleanupCalibrationResources();
     setSavedMsg(null);
     calibrationClicksRef.current = [];
     calibrationOnsetsRef.current = [];
@@ -294,7 +309,12 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
       (window as unknown as { webkitAudioContext: typeof AudioContext })
         .webkitAudioContext;
     const ctx = new AudioCtx();
+    calibrationCtxRef.current = ctx;
     if (ctx.state === "suspended") await ctx.resume();
+    if (!isMountedRef.current || calibrationCtxRef.current !== ctx) {
+      void ctx.close().catch(() => {});
+      return;
+    }
 
     const perfNow = performance.now();
     const clickSpacingMs = 650;
@@ -312,14 +332,26 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
       calibrationClicksRef.current.push(perfNow + 150 + i * clickSpacingMs);
     }
 
-    setTimeout(() => {
+    calibrationTimerRef.current = setTimeout(() => {
+      calibrationTimerRef.current = null;
+      if (calibrationCtxRef.current === ctx) {
+        calibrationCtxRef.current = null;
+      }
       void ctx.close().catch(() => {});
       if (!isMountedRef.current) return;
+
+      setCalibrating(false);
+      if (calibrationOnsetsRef.current.length < 2) {
+        setSavedMsg(
+          "Calibration canceled: fewer than 2 hits detected. Enable mic or tap Calibration Hit on all 4 clicks."
+        );
+        return;
+      }
+
       const offset = computeLoopbackLatencyOffsetMs(
         calibrationClicksRef.current,
         calibrationOnsetsRef.current
       );
-      setCalibrating(false);
       setAudioLatencyOffsetMs(offset);
       try {
         localStorage.setItem("ff_latency_offset_ms", String(offset));

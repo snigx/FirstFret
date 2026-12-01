@@ -129,28 +129,39 @@ test.describe("Phase 6 — Beginner Quick Wins (F8–F11)", () => {
         .getAttribute("data-target-note");
       expect(targetNote).toBeTruthy();
 
+      // Verify Sprint mode hides fretboard dot labels before tapping (zero answer spoilers)
+      const spoilerTextCount = await page
+        .locator('[data-testid^="fretboard-cell-"] text')
+        .count();
+      expect(spoilerTextCount).toBeLessThanOrEqual(hit > 0 ? 1 : 0);
+
       const matchingCellId = await page.evaluate((note) => {
-        const norm = (s: string) => s.replace("♭", "b").replace("♯", "#");
-        const enharmonic: Record<string, string[]> = {
-          "C#": ["C#", "Db"],
-          Db: ["C#", "Db"],
-          Eb: ["Eb", "D#"],
-          "F#": ["F#", "Gb"],
-          Gb: ["F#", "Gb"],
-          Ab: ["Ab", "G#"],
-          Bb: ["Bb", "A#"],
+        const CHROMA = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+        const FLAT_TO_SHARP: Record<string, string> = {
+          Db: "C#",
+          Eb: "D#",
+          Gb: "F#",
+          Ab: "G#",
+          Bb: "A#",
         };
-        const accepted = enharmonic[norm(note!)] ?? [norm(note!)];
-        const cells = Array.from(
-          document.querySelectorAll('[data-testid^="fretboard-cell-"]')
-        );
-        for (const c of cells) {
-          const id = c.getAttribute("data-testid") ?? "";
-          const fret = Number(id.split("-")[3]);
-          if (fret > 12) continue;
-          const label = norm(c.querySelector("text")?.textContent?.trim() ?? "");
-          if (accepted.includes(label)) {
-            return id;
+        const norm = (s: string) => {
+          const clean = s.replace("♭", "b").replace("♯", "#").replace(/\d+$/, "");
+          return FLAT_TO_SHARP[clean] ?? clean;
+        };
+        const targetChroma = CHROMA.indexOf(norm(note!));
+        const openLabels = Array.from(
+          document.querySelectorAll('[data-testid="fretboard-sticky-labels"] > div')
+        ).map((el) => el.textContent?.trim() ?? "");
+        const totalStrings = openLabels.length;
+
+        for (let rowIdx = 0; rowIdx < totalStrings; rowIdx++) {
+          const stringNum = rowIdx + 1;
+          const openPc = CHROMA.indexOf(norm(openLabels[rowIdx]));
+          if (openPc < 0) continue;
+          for (let fret = 0; fret <= 12; fret++) {
+            if ((openPc + fret) % 12 === targetChroma) {
+              return `fretboard-cell-${stringNum}-${fret}`;
+            }
           }
         }
         return null;
@@ -158,6 +169,7 @@ test.describe("Phase 6 — Beginner Quick Wins (F8–F11)", () => {
 
       expect(matchingCellId).toBeTruthy();
       await page.getByTestId(matchingCellId!).click();
+      await expect(page.getByTestId(matchingCellId!).locator("text")).toBeVisible();
     }
 
     await expect(page.getByTestId("sprint-score")).toHaveText("2");

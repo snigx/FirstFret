@@ -112,12 +112,18 @@ export function PracticeJournalClient({
   const chunksRef = useRef<BlobPart[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedAtRef = useRef<number>(0);
+  const pendingBlobUrlRef = useRef<string | null>(null);
+  const prevInstrumentRef = useRef<InstrumentKey>(instrument);
 
   useEffect(() => {
     setHydrated(true);
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      if (pendingBlobUrlRef.current) {
+        URL.revokeObjectURL(pendingBlobUrlRef.current);
+        pendingBlobUrlRef.current = null;
+      }
     };
   }, []);
 
@@ -127,6 +133,23 @@ export function PracticeJournalClient({
   );
 
   useEffect(() => {
+    if (prevInstrumentRef.current !== instrument) {
+      prevInstrumentRef.current = instrument;
+      setSoloReview(null);
+      setAnalysisError(null);
+      if (instrumentEntries.length >= 2) {
+        setCompareBId(instrumentEntries[0].id);
+        setCompareAId(instrumentEntries[instrumentEntries.length - 1].id);
+      } else if (instrumentEntries.length === 1) {
+        setCompareAId(instrumentEntries[0].id);
+        setCompareBId(instrumentEntries[0].id);
+      } else {
+        setCompareAId("");
+        setCompareBId("");
+      }
+      return;
+    }
+
     if (instrumentEntries.length >= 2) {
       if (!compareBId) setCompareBId(instrumentEntries[0].id);
       if (!compareAId) {
@@ -136,7 +159,7 @@ export function PracticeJournalClient({
       setCompareAId(instrumentEntries[0].id);
       setCompareBId(instrumentEntries[0].id);
     }
-  }, [instrumentEntries, compareAId, compareBId]);
+  }, [instrument, instrumentEntries, compareAId, compareBId]);
 
   const stopRecording = useCallback(() => {
     if (timerRef.current) {
@@ -154,6 +177,10 @@ export function PracticeJournalClient({
   async function startRecording() {
     setErrorMsg(null);
     setSuccessMsg(null);
+    if (pendingBlobUrlRef.current) {
+      URL.revokeObjectURL(pendingBlobUrlRef.current);
+      pendingBlobUrlRef.current = null;
+    }
     if (pendingBlob?.objectUrl) {
       URL.revokeObjectURL(pendingBlob.objectUrl);
       setPendingBlob(null);
@@ -203,7 +230,11 @@ export function PracticeJournalClient({
         );
         const finalMime = recorder.mimeType || selectedMime;
         const blob = new Blob(chunksRef.current, { type: finalMime });
+        if (pendingBlobUrlRef.current) {
+          URL.revokeObjectURL(pendingBlobUrlRef.current);
+        }
         const objectUrl = URL.createObjectURL(blob);
+        pendingBlobUrlRef.current = objectUrl;
         setPendingBlob({ blob, mimeType: finalMime, durationSeconds, objectUrl });
       };
 
@@ -313,6 +344,10 @@ export function PracticeJournalClient({
 
       setEntries((prev) => [saveData.entry, ...prev]);
       setQuota(saveData.quota);
+      if (pendingBlobUrlRef.current) {
+        URL.revokeObjectURL(pendingBlobUrlRef.current);
+        pendingBlobUrlRef.current = null;
+      }
       setPendingBlob(null);
       setNotes("");
       setSuccessMsg("Practice take saved to your Journal!");

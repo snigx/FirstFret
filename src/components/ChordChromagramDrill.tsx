@@ -13,6 +13,7 @@ import {
 } from "@/core/dsp/chromagram";
 import type { InstrumentKey } from "@/core/tunings/presets";
 import { useAppStore } from "@/store/useAppStore";
+import { useMetronomeStore } from "@/store/useMetronomeStore";
 import { ChordDiagram } from "./ChordDiagram";
 
 interface ChordChromagramDrillProps {
@@ -27,6 +28,7 @@ export function ChordChromagramDrill({
   tuningId,
 }: ChordChromagramDrillProps) {
   const handedness = useAppStore((s) => s.handedness);
+  const noMicMode = useAppStore((s) => s.noMicMode);
   const candidates = useMemo(
     () =>
       instrument === "UKULELE"
@@ -52,11 +54,14 @@ export function ChordChromagramDrill({
   const [attempts, setAttempts] = useState(0);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
   const sessionRef = useRef<OpenChordDetectorSession | null>(null);
+  const micSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
   const targetChordRef = useRef(targetChord);
 
   useEffect(() => {
@@ -64,9 +69,11 @@ export function ChordChromagramDrill({
   }, [targetChord]);
 
   const stopMic = React.useCallback(() => {
+    micSeqRef.current += 1;
     if (workletRef.current) {
       try {
         workletRef.current.port.onmessage = null;
+        workletRef.current.port.close();
         workletRef.current.disconnect();
       } catch {
         // Ignore
@@ -80,50 +87,99 @@ export function ChordChromagramDrill({
       streamRef.current = null;
     }
     if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
-      void audioCtxRef.current.close();
+      void audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
-    setMicActive(false);
+    if (isMountedRef.current) {
+      setMicActive(false);
+    }
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     sessionRef.current = new OpenChordDetectorSession({
       onsetSkipMs: 80,
       framesToAverage: 4,
       candidates,
     });
-    return () => stopMic();
+    return () => {
+      isMountedRef.current = false;
+      stopMic();
+    };
   }, [candidates, stopMic]);
+
+  useEffect(() => {
+    if (noMicMode && micActive) {
+      stopMic();
+    }
+  }, [noMicMode, micActive, stopMic]);
 
   async function startMic() {
     setMicError(null);
+    if (noMicMode) {
+      setMicError(
+        "No-Mic Mode is active in Settings. Turn off No-Mic Mode to verify open chords via microphone, or tap Hear below."
+      );
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMicError(
+        "Microphone capture is unavailable in this browser. Use the Hear button to check chord voicings."
+      );
+      return;
+    }
+
+    useMetronomeStore.getState().stop();
+    const requestId = ++micSeqRef.current;
+    const isStale = () =>
+      !isMountedRef.current || micSeqRef.current !== requestId;
+
+    let stream: MediaStream | null = null;
+    let ctx: AudioContext | null = null;
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
         },
       });
-      streamRef.current = stream;
+      if (isStale()) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
 
-      const ctx = new AudioContext();
-      audioCtxRef.current = ctx;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      ctx = new AudioCtx();
       if (ctx.state === "suspended") {
         await ctx.resume();
       }
+      if (isStale()) {
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => {});
+        return;
+      }
 
       await ctx.audioWorklet.addModule("/worklets/chroma-processor.js");
+      if (isStale()) {
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => {});
+        return;
+      }
+
       const source = ctx.createMediaStreamSource(stream);
       const node = new AudioWorkletNode(ctx, "firstfret-chroma-processor");
-      workletRef.current = node;
 
       sessionRef.current?.reset();
 
       node.port.onmessage = (
         event: MessageEvent<ChromaFrameMessage & { type: string }>
       ) => {
-        if (event.data?.type !== "chroma") return;
+        if (isStale() || event.data?.type !== "chroma") return;
         setLiveChroma(event.data.chromagram);
         const match = sessionRef.current?.ingestFrame(event.data);
         if (match) {
@@ -141,20 +197,30 @@ export function ChordChromagramDrill({
       node.connect(silentGain);
       silentGain.connect(ctx.destination);
 
+      streamRef.current = stream;
+      audioCtxRef.current = ctx;
+      workletRef.current = node;
       setMicActive(true);
     } catch (err) {
-      stopMic();
-      setMicError(
-        err instanceof Error
-          ? err.message
-          : "Could not access microphone for open-chord chromagram drill."
-      );
+      stream?.getTracks().forEach((t) => t.stop());
+      if (ctx) {
+        void ctx.close().catch(() => {});
+      }
+      if (!isStale()) {
+        stopMic();
+        setMicError(
+          err instanceof Error
+            ? err.message
+            : "Could not access microphone for open-chord chromagram drill."
+        );
+      }
     }
   }
 
   async function saveScore() {
     setSaving(true);
     setSavedNotice(null);
+    setSaveError(null);
     const pct =
       attempts > 0 ? Math.round((hits / attempts) * 100) : hits > 0 ? 100 : 0;
     try {
@@ -164,16 +230,24 @@ export function ChordChromagramDrill({
         body: JSON.stringify({
           drillType: "CHORD_CHROMAGRAM",
           instrument,
+          targetKey: candidates.slice(0, 6).join("-"),
           score: pct,
-          targetChords: candidates.slice(0, 6),
           bpm: 72,
           accuracyPct: pct,
-          durationSec: 60,
         }),
       });
-      if (res.ok) {
-        setSavedNotice(`Logged Open-Chord Chromagram drill (${pct}% accuracy).`);
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setSaveError(
+          errData?.error ?? `Could not save session score (HTTP ${res.status}).`
+        );
+        return;
       }
+      setSavedNotice(`Logged Open-Chord Chromagram drill (${pct}% accuracy).`);
+    } catch {
+      setSaveError("Network error while logging Open-Chord Chromagram drill.");
     } finally {
       setSaving(false);
     }
@@ -200,8 +274,9 @@ export function ChordChromagramDrill({
           <button
             type="button"
             data-testid="chroma-mic-toggle"
+            disabled={noMicMode && !micActive}
             onClick={() => (micActive ? stopMic() : void startMic())}
-            className={`min-h-[44px] px-4 rounded-xl font-bold text-xs flex items-center gap-2 ${
+            className={`min-h-[44px] px-4 rounded-xl font-bold text-xs flex items-center gap-2 disabled:opacity-50 ${
               micActive
                 ? "bg-red-500 text-white"
                 : "bg-brand-500 hover:bg-brand-600 text-white"
@@ -222,8 +297,21 @@ export function ChordChromagramDrill({
         </div>
       </div>
 
+      {noMicMode && (
+        <div
+          data-testid="chroma-no-mic-banner"
+          className="rounded-xl border border-brand-500/40 bg-brand-500/10 p-3 text-xs text-brand-200"
+        >
+          No-Mic Mode is active in Settings — microphone capture is paused. Tap{" "}
+          <strong>Hear</strong> below to reference chord shapes, or disable No-Mic Mode in Settings.
+        </div>
+      )}
+
       {micError && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200"
+        >
           {micError}
         </div>
       )}
@@ -298,7 +386,10 @@ export function ChordChromagramDrill({
               {CHROMA_PITCH_CLASSES.map((pc, idx) => {
                 const pct = Math.min(100, Math.round((liveChroma[idx] ?? 0) * 100));
                 return (
-                  <div key={pc} className="flex flex-col items-center gap-1 h-full justify-end">
+                  <div
+                    key={pc}
+                    className="flex flex-col items-center gap-1 h-full justify-end"
+                  >
                     <div className="w-full bg-slate-200 dark:bg-surface-700 rounded-t h-20 flex items-end overflow-hidden">
                       <div
                         className="w-full bg-brand-500 transition-all duration-75"
@@ -350,6 +441,7 @@ export function ChordChromagramDrill({
             </button>
             <button
               type="button"
+              data-testid="chroma-log-score-btn"
               disabled={saving}
               onClick={() => void saveScore()}
               className="min-h-[44px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold"
@@ -357,8 +449,22 @@ export function ChordChromagramDrill({
               {saving ? "Saving..." : "Log Session Accuracy"}
             </button>
           </div>
+          {saveError && (
+            <p
+              role="alert"
+              data-testid="chroma-save-error"
+              className="text-xs text-red-400 font-medium"
+            >
+              {saveError}
+            </p>
+          )}
           {savedNotice && (
-            <p className="text-xs text-emerald-400 font-medium">{savedNotice}</p>
+            <p
+              data-testid="chroma-saved-notice"
+              className="text-xs text-emerald-400 font-medium"
+            >
+              {savedNotice}
+            </p>
           )}
         </div>
       </div>

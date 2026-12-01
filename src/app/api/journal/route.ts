@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionAccount } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getJournalSignedPlaybackUrl } from "@/lib/journal-local-storage";
+import {
+  deleteJournalStoredObject,
+  getJournalSignedPlaybackUrl,
+  getStoredJournalFileByteSize,
+} from "@/lib/journal-local-storage";
 import {
   checkJournalQuota,
   getNextMilestoneSuggestion,
@@ -101,6 +105,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid journal storage path." }, { status: 403 });
   }
 
+  // Verify actual stored size when hosted in local fallback storage
+  const localStoredBytes = await getStoredJournalFileByteSize(parsed.data.storagePath);
+  const verifiedSizeBytes =
+    localStoredBytes !== null ? localStoredBytes : parsed.data.sizeBytes;
+
   const aggregate = await prisma.journalEntry.aggregate({
     where: { userId: user.id },
     _count: { id: true },
@@ -109,8 +118,9 @@ export async function POST(request: NextRequest) {
 
   const usedClips = aggregate._count.id;
   const usedBytes = aggregate._sum.sizeBytes ?? 0;
-  const quota = checkJournalQuota(usedClips, usedBytes, parsed.data.sizeBytes);
+  const quota = checkJournalQuota(usedClips, usedBytes, verifiedSizeBytes);
   if (!quota.allowed) {
+    await deleteJournalStoredObject(parsed.data.storagePath);
     return NextResponse.json({ error: quota.reason }, { status: 413 });
   }
 
@@ -124,7 +134,7 @@ export async function POST(request: NextRequest) {
       mediaType: parsed.data.mediaType,
       storagePath: parsed.data.storagePath,
       mimeType: parsed.data.mimeType,
-      sizeBytes: parsed.data.sizeBytes,
+      sizeBytes: verifiedSizeBytes,
       durationSeconds: parsed.data.durationSeconds,
       milestoneTag: parsed.data.milestoneTag,
       chordOrSongRef: parsed.data.chordOrSongRef ?? null,
@@ -140,7 +150,7 @@ export async function POST(request: NextRequest) {
       entry: { ...entry, playbackUrl },
       quota: {
         usedClips: usedClips + 1,
-        usedBytes: usedBytes + parsed.data.sizeBytes,
+        usedBytes: usedBytes + verifiedSizeBytes,
         maxClips: JOURNAL_MAX_CLIPS,
         maxBytes: JOURNAL_MAX_BYTES,
       },

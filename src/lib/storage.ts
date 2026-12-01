@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-export type MediaBucket = "images" | "audio-samples" | "lesson-videos";
+export type MediaBucket = "images" | "audio-samples" | "lesson-videos" | "journal";
 
 let cachedAdminClient: SupabaseClient | null = null;
 

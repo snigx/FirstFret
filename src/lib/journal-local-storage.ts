@@ -99,6 +99,19 @@ export async function readLocalJournalFile(
   }
 }
 
+export async function getStoredJournalFileByteSize(
+  storagePath: string
+): Promise<number | null> {
+  const fullPath = resolveLocalJournalFilePath(storagePath);
+  if (!fullPath) return null;
+  try {
+    const stats = await fs.stat(fullPath);
+    return stats.isFile() ? stats.size : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createSignedJournalUpload(params: {
   userId: string;
   storagePath: string;
@@ -113,12 +126,12 @@ export async function createSignedJournalUpload(params: {
   const client = getSupabaseAdmin();
   if (client) {
     const { data, error } = await client.storage
-      .from("audio-samples")
+      .from("journal")
       .createSignedUploadUrl(cleanPath);
     if (!error && data?.signedUrl && data?.token) {
       return {
         mode: "supabase-signed",
-        bucket: "audio-samples",
+        bucket: "journal",
         path: cleanPath,
         signedUrl: data.signedUrl,
         token: data.token,
@@ -129,7 +142,7 @@ export async function createSignedJournalUpload(params: {
   const token = createLocalUploadToken(params.userId, cleanPath);
   return {
     mode: "local-signed",
-    bucket: "audio-samples",
+    bucket: "journal",
     path: cleanPath,
     signedUrl: `/api/journal/local-upload?path=${encodeURIComponent(cleanPath)}`,
     token,
@@ -144,7 +157,7 @@ export async function getJournalSignedPlaybackUrl(
   const client = getSupabaseAdmin();
   if (client) {
     const { data } = await client.storage
-      .from("audio-samples")
+      .from("journal")
       .createSignedUrl(cleanPath, 3600);
     if (data?.signedUrl) {
       return data.signedUrl;
@@ -157,7 +170,7 @@ export async function deleteJournalStoredObject(storagePath: string): Promise<vo
   const cleanPath = storagePath.replace(/^\/+/, "");
   const client = getSupabaseAdmin();
   if (client) {
-    await client.storage.from("audio-samples").remove([cleanPath]).catch(() => {});
+    await client.storage.from("journal").remove([cleanPath]).catch(() => {});
   }
   const localPath = resolveLocalJournalFilePath(cleanPath);
   if (localPath) {

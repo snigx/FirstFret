@@ -18,6 +18,7 @@ interface FullNeckFretboardProps {
   matrix: FretboardMatrix;
   displayMode: FretboardDisplayMode;
   leftHanded?: boolean;
+  hideLabels?: boolean;
   highlightedCell?: { stringNumber: number; fret: number } | null;
   highlightedChordTones?: FretboardOverlayNote[];
   onFretClick?: (cell: FretCell) => void;
@@ -37,6 +38,7 @@ export const FullNeckFretboard = React.memo(function FullNeckFretboard({
   matrix,
   displayMode,
   leftHanded = false,
+  hideLabels = false,
   highlightedCell = null,
   highlightedChordTones,
   onFretClick,
@@ -185,26 +187,38 @@ export const FullNeckFretboard = React.memo(function FullNeckFretboard({
                   );
 
                   let fill = "#334155";
-                  let opacity = cell.isCapoBlocked ? 0.2 : cell.isInScale ? 1 : 0.25;
+                  let opacity = cell.isCapoBlocked
+                    ? 0.2
+                    : hideLabels
+                      ? 0.72
+                      : cell.isInScale
+                        ? 1
+                        : 0.25;
                   if (isHighlighted) {
                     fill = "#22c55e";
                     opacity = 1;
                   } else if (toneOverlay) {
                     fill = toneOverlay.color ?? "#10b981";
                     opacity = 1;
-                  } else if (cell.isRoot && cell.isInScale) {
-                    fill = "#f97316";
-                  } else if (displayMode === "caged" && cell.cagedZone) {
-                    fill = CAGED_COLORS[cell.cagedZone] ?? "#3b82f6";
-                  } else if (cell.isInScale) {
-                    fill = "#3b82f6";
+                  } else if (!hideLabels) {
+                    if (cell.isRoot && cell.isInScale) {
+                      fill = "#f97316";
+                    } else if (displayMode === "caged" && cell.cagedZone) {
+                      fill = CAGED_COLORS[cell.cagedZone] ?? "#3b82f6";
+                    } else if (cell.isInScale) {
+                      fill = "#3b82f6";
+                    }
                   }
 
-                  const textValue = toneOverlay?.label
-                    ? toneOverlay.label
-                    : displayMode === "degrees" && cell.degreeLabel
-                      ? cell.degreeLabel
-                      : cell.noteName;
+                  const textValue = hideLabels
+                    ? isHighlighted
+                      ? cell.noteName
+                      : ""
+                    : toneOverlay?.label
+                      ? toneOverlay.label
+                      : displayMode === "degrees" && cell.degreeLabel
+                        ? cell.degreeLabel
+                        : cell.noteName;
 
                   return (
                     <g
@@ -224,27 +238,33 @@ export const FullNeckFretboard = React.memo(function FullNeckFretboard({
                       <circle
                         cx={cx}
                         cy={y}
-                        r={isHighlighted || toneOverlay || cell.isInScale ? 14 : 11}
+                        r={
+                          isHighlighted || toneOverlay || (!hideLabels && cell.isInScale)
+                            ? 14
+                            : 11
+                        }
                         fill={fill}
                         stroke={
                           isHighlighted || toneOverlay
                             ? "#ffffff"
-                            : cell.isRoot
+                            : !hideLabels && cell.isRoot
                               ? "#fed7aa"
                               : "none"
                         }
                         strokeWidth={isHighlighted || toneOverlay ? 2.5 : 1.5}
                       />
-                      <text
-                        x={cx}
-                        y={y + 4}
-                        textAnchor="middle"
-                        fontSize="10"
-                        fontWeight="bold"
-                        fill="#ffffff"
-                      >
-                        {textValue}
-                      </text>
+                      {textValue && (
+                        <text
+                          x={cx}
+                          y={y + 4}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight="bold"
+                          fill="#ffffff"
+                        >
+                          {textValue}
+                        </text>
+                      )}
                     </g>
                   );
                 })}

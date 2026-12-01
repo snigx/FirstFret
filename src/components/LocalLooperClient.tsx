@@ -15,6 +15,9 @@ import {
   LocalStretchEngine,
   type LoadedLocalAudioInfo,
 } from "@/audio/local-stretch-engine";
+import { useMetronomeStore } from "@/store/useMetronomeStore";
+
+const MAX_LOCAL_AUDIO_BYTES = 50 * 1024 * 1024;
 
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -92,8 +95,15 @@ export function LocalLooperClient() {
   }, []);
 
   async function handleLoadBlobOrFile(file: File | Blob, name: string) {
-    setLoadingAudio(true);
     setErrorMsg(null);
+    if (file.size > MAX_LOCAL_AUDIO_BYTES) {
+      setErrorMsg(
+        `File exceeds 50 MB limit (${(file.size / (1024 * 1024)).toFixed(1)} MB). Trim or compress the track before loading.`
+      );
+      return;
+    }
+
+    setLoadingAudio(true);
     setIsPlaying(false);
     try {
       const engine = engineRef.current ?? new LocalStretchEngine();
@@ -125,6 +135,7 @@ export function LocalLooperClient() {
       await engine.pause();
       setIsPlaying(false);
     } else {
+      useMetronomeStore.getState().stop();
       await engine.play(positionSec);
       setIsPlaying(true);
     }

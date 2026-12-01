@@ -136,7 +136,7 @@ test.describe("Phase 8 — Jam Tracks, Guided Pathways, Chromagram, Solo Review 
         .click(),
     ]);
 
-    // 4. F18 — Open-Chord 4096-pt Chromagram Drill Tab
+    // 4. F18 — Open-Chord 4096-pt Chromagram Drill Tab + DB Record Logging (POST 201)
     await page.goto("/practice?tab=chord-chroma");
     await expect(page.getByTestId("chord-chroma-drill")).toBeVisible();
     await expect(
@@ -144,6 +144,17 @@ test.describe("Phase 8 — Jam Tracks, Guided Pathways, Chromagram, Solo Review 
     ).toBeVisible();
     await page.getByRole("button", { name: "Em", exact: true }).click();
     await expect(page.getByTestId("chord-chroma-drill")).toContainText("Em");
+
+    const [chromaRecordRes] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/drills/records") &&
+          res.request().method() === "POST"
+      ),
+      page.getByTestId("chroma-log-score-btn").click(),
+    ]);
+    expect(chromaRecordRes.status()).toBe(201);
+    await expect(page.getByTestId("chroma-saved-notice")).toBeVisible();
 
     // 5. F19 Part 2 — Client-Side Local MP3/WAV Slow-Downer (Signalsmith Stretch)
     await page.goto("/songs");

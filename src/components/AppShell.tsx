@@ -158,7 +158,7 @@ export function AppShell({
           ))}
         </div>
 
-        <nav className="flex-1 space-y-1">
+        <nav className="flex-1 overflow-y-auto min-h-0 pr-1 space-y-1">
           {[...NAV_ITEMS, ...EXTRA_NAV_ITEMS].map(({ href, label, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(`${href}/`);
             const pending = pendingHref === href;
@@ -317,29 +317,44 @@ export function AppShell({
           >
             {EXTRA_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active = pathname === href || pathname.startsWith(`${href}/`);
+              const pending = pendingHref === href;
               return (
                 <Link
                   key={href}
                   href={href}
-                  onClick={() => setMoreNavOpen(false)}
-                  className={`flex items-center gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium ${active
+                  onClick={() => {
+                    setMoreNavOpen(false);
+                    if (href !== pathname) setPendingHref(href);
+                  }}
+                  className={`flex items-center justify-between gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium ${active || pending
                     ? "bg-brand-500/15 text-brand-600 dark:text-brand-400"
                     : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-surface-800"
                     }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{label}</span>
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{label}</span>
+                  </span>
+                  {pending && <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />}
                 </Link>
               );
             })}
             <div className="border-t border-slate-200 dark:border-slate-800 my-1" />
             <Link
               href="/settings"
-              onClick={() => setMoreNavOpen(false)}
-              className="flex items-center gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-surface-800"
+              onClick={() => {
+                setMoreNavOpen(false);
+                if (pathname !== "/settings") setPendingHref("/settings");
+              }}
+              className="flex items-center justify-between gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-surface-800"
             >
-              <Settings className="h-4 w-4 shrink-0" />
-              <span>Settings</span>
+              <span className="flex items-center gap-3">
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>Settings</span>
+              </span>
+              {pendingHref === "/settings" && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              )}
             </Link>
           </nav>
         )}

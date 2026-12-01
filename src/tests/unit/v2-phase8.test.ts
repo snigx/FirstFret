@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CHROMA_FFT_SIZE,
@@ -213,5 +215,46 @@ describe("Phase 8 — F18 4096-pt Open-Chord Chromagram DSP", () => {
 
     expect(detected).not.toBeNull();
     expect(detected?.chord).toBe("G");
+  });
+});
+
+describe("Round 4 — Dependency & Licensing Integrity", () => {
+  it("declares all required V1-V2.5 MIT/Apache dependencies and Vercel scripts without copyleft libraries", () => {
+    const pkgPath = path.resolve(process.cwd(), "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+      scripts: Record<string, string>;
+      dependencies: Record<string, string>;
+    };
+
+    const requiredDeps = [
+      "@tombatossals/chords-db",
+      "svguitar",
+      "tonal",
+      "vexflow",
+      "fft.js",
+      "ts-fsrs",
+      "@spotify/basic-pitch",
+      "@tensorflow/tfjs",
+      "signalsmith-stretch",
+    ];
+    for (const dep of requiredDeps) {
+      expect(pkg.dependencies[dep]).toBeTruthy();
+    }
+    expect(pkg.dependencies["ts-fsrs"]).toMatch(/^\^?5\./);
+    expect(pkg.scripts.postinstall).toBe("prisma generate");
+    expect(pkg.scripts["vercel-build"]).toContain("prisma migrate deploy");
+
+    const forbidden = [
+      "chordsheetjs",
+      "@chordproject/parser",
+      "pitchfinder",
+      "essentia.js",
+      "soundtouchjs",
+      "soundtouch-ts",
+      "rubberband",
+    ];
+    for (const bad of forbidden) {
+      expect(pkg.dependencies[bad]).toBeUndefined();
+    }
   });
 });

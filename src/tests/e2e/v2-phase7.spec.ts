@@ -78,16 +78,35 @@ test.describe("Phase 7 — Rhythm Trainer, Practice Journal, FSRS Queue & Riff R
       "0 / 20 clips"
     );
 
-    // Record Take 1 -> Save via signed URL flow -> verify persisted across reload
+    // Record Take 1 -> Save via signed URL flow -> verify bucket is "journal" & persisted across reload
     await page.getByTestId("journal-record-btn").click();
     await page.waitForTimeout(300);
     await page.getByTestId("journal-record-btn").click();
     await expect(page.getByTestId("journal-save-take-btn")).toBeVisible();
-    await page.getByTestId("journal-save-take-btn").click();
+    const [uploadUrlRes] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/journal/upload-url") &&
+          res.request().method() === "POST"
+      ),
+      page.getByTestId("journal-save-take-btn").click(),
+    ]);
+    const uploadUrlJson = (await uploadUrlRes.json()) as { bucket?: string };
+    expect(uploadUrlJson.bucket).toBe("journal");
     await expect(page.getByTestId("journal-saved-banner")).toBeVisible();
     await expect(page.getByTestId("journal-quota-meter")).toContainText(
       "1 / 20 clips"
     );
+
+    // Verify 1280x720 desktop sidebar keeps bottom controls (Log out) inside viewport
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const logoutBox = await page
+      .getByTestId("desktop-sidebar")
+      .getByRole("button", { name: "Log out" })
+      .boundingBox();
+    expect(logoutBox).toBeTruthy();
+    expect(logoutBox!.y + logoutBox!.height).toBeLessThanOrEqual(720);
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.reload();
     await expect(page.getByTestId("journal-quota-meter")).toContainText(

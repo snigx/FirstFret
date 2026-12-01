@@ -724,6 +724,7 @@ export function FretboardClient({
         matrix={matrix}
         displayMode={mode === "sprint" ? "notes" : displayMode}
         leftHanded={handedness === "LEFT"}
+        hideLabels={mode === "sprint"}
         highlightedCell={
           lastPlayed
             ? { stringNumber: lastPlayed.stringNumber, fret: lastPlayed.fret }
