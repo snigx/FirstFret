@@ -1,0 +1,16 @@
+{
+  "name": "FirstFret — Guitar & Ukulele Learning",
+  "short_name": "FirstFret",
+  "description": "Free, all-levels Guitar and Ukulele learning web app with built-in tuner, daily drills, lessons, and practice songs.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#f97316",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

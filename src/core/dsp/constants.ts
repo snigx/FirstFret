@@ -1,0 +1,9 @@
+export const TUNER_WINDOW_SIZE = 4096;
+export const TUNER_HOP_SIZE = 512;
+export const TUNER_RMS_THRESHOLD = 0.015;
+export const TUNER_MIN_FREQ_HZ = 65;
+export const TUNER_MAX_FREQ_HZ = 1200;
+export const TUNER_DECAY_HOLD_MS = 400;
+export const TUNER_IN_TUNE_CENTS = 5;
+export const TUNER_LOCK_DURATION_MS = 600;
+export const TUNER_MEDIAN_WINDOW = 5;

@@ -1,0 +1,77 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getSessionAccount } from "@/lib/auth";
+import { getDefaultTuningId } from "@/core/tunings/presets";
+
+const songProgressSchema = z.object({
+  tempoPct: z.number().int().min(25).max(125).optional(),
+  isFavorite: z.boolean().optional(),
+  incrementPlay: z.boolean().optional(),
+});
+
+export async function POST(
+  request: NextRequest,
+  context: { params: Promise<{ songId: string }> }
+) {
+  const user = await getSessionAccount();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { songId } = await context.params;
+  const song = await prisma.song.findUnique({ where: { id: songId } });
+  if (!song || (!song.isPublic && song.createdByUserId !== user.id)) {
+    return NextResponse.json({ error: "Song not found." }, { status: 404 });
+  }
+
+  const body = await request.json().catch(() => null);
+  const parsed = songProgressSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid progress payload." }, { status: 400 });
+  }
+
+  const profile = await prisma.instrumentProfile.upsert({
+    where: { userId_instrument: { userId: user.id, instrument: song.instrument } },
+    update: {},
+    create: {
+      userId: user.id,
+      instrument: song.instrument,
+      level: "BEGINNER",
+      activeTuningId: getDefaultTuningId(song.instrument),
+      ukuleleType: song.instrument === "UKULELE" ? "HIGH_G" : null,
+      guitarStyle: song.instrument === "GUITAR" ? "acoustic" : null,
+    },
+  });
+
+  const existing = await prisma.userSongProgress.findUnique({
+    where: { profileId_songId: { profileId: profile.id, songId: song.id } },
+  });
+
+  const nextMaxTempo = Math.max(
+    existing?.maxCleanTempoPct ?? 50,
+    parsed.data.tempoPct ?? 50
+  );
+
+  const progress = await prisma.userSongProgress.upsert({
+    where: { profileId_songId: { profileId: profile.id, songId: song.id } },
+    update: {
+      maxCleanTempoPct: nextMaxTempo,
+      playCount:
+        (existing?.playCount ?? 0) + (parsed.data.incrementPlay ? 1 : 0),
+      ...(parsed.data.isFavorite !== undefined
+        ? { isFavorite: parsed.data.isFavorite }
+        : {}),
+      lastPlayedAt: new Date(),
+    },
+    create: {
+      profileId: profile.id,
+      songId: song.id,
+      maxCleanTempoPct: nextMaxTempo,
+      playCount: parsed.data.incrementPlay ? 1 : 0,
+      isFavorite: parsed.data.isFavorite ?? false,
+    },
+  });
+
+  return NextResponse.json({ progress });
+}

@@ -1,0 +1,370 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { AlertTriangle, Volume2 } from "lucide-react";
+import { getAudioContext } from "@/audio/context";
+import { getMetronomeEngine } from "@/audio/metronome-engine";
+import { useAppStore } from "@/store/useAppStore";
+
+interface SettingsClientProps {
+  initialHandedness: "RIGHT" | "LEFT";
+  initialTheme: "dark" | "light";
+  initialNoMicMode: boolean;
+  initialDailyGoal: number;
+  initialLatencyOffset: number;
+  initialZenMode?: boolean;
+}
+
+export function SettingsClient({
+  initialHandedness,
+  initialTheme,
+  initialNoMicMode,
+  initialDailyGoal,
+  initialLatencyOffset,
+  initialZenMode = false,
+}: SettingsClientProps) {
+  const {
+    setHandedness,
+    setTheme,
+    setNoMicMode,
+    setAudioLatencyOffsetMs,
+    setZenMode,
+  } = useAppStore();
+  const [handedness, setLocalHandedness] = useState(initialHandedness);
+  const [theme, setLocalTheme] = useState(initialTheme);
+  const [noMicMode, setLocalNoMic] = useState(initialNoMicMode);
+  const [zenMode, setLocalZenMode] = useState(initialZenMode);
+  const [dailyGoal, setDailyGoal] = useState(initialDailyGoal);
+  const [latencyOffset, setLatencyOffset] = useState(initialLatencyOffset);
+  const [status, setStatus] = useState<string | null>(null);
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [pwMessage, setPwMessage] = useState<string | null>(null);
+  const [measuredLatencyMs, setMeasuredLatencyMs] = useState<number | null>(null);
+  const [calibratingPingMs, setCalibratingPingMs] = useState<number | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+    try {
+      const AudioCtx = window.AudioContext;
+      if (!AudioCtx) return;
+      const probe = new AudioCtx();
+      const totalLatSec = (probe.baseLatency ?? 0) + (probe.outputLatency ?? 0);
+      setMeasuredLatencyMs(Math.round(totalLatSec * 1000));
+      void probe.close().catch(() => { });
+    } catch {
+      // Ignore if AudioContext blocked pre-gesture
+    }
+  }, []);
+
+  async function runCalibrationBeep() {
+    const ctx = await getAudioContext();
+    const outLat = Math.round(((ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0)) * 1000);
+    setMeasuredLatencyMs(outLat);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.3, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.09);
+    setCalibratingPingMs(performance.now());
+  }
+
+  function handleCalibrationTap() {
+    if (calibratingPingMs === null) return;
+    const diff = Math.round(performance.now() - calibratingPingMs);
+    const clamped = Math.max(-200, Math.min(200, diff - 150));
+    setLatencyOffset(Math.round(clamped / 10) * 10);
+    setCalibratingPingMs(null);
+  }
+
+  async function savePreferences(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus(null);
+    const res = await fetch("/api/me/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        handedness,
+        theme,
+        noMicMode,
+        dailyGoalMinutes: dailyGoal,
+        audioLatencyOffsetMs: latencyOffset,
+        zenMode,
+      }),
+    });
+    if (res.ok) {
+      setHandedness(handedness);
+      setTheme(theme);
+      setNoMicMode(noMicMode);
+      setAudioLatencyOffsetMs(latencyOffset);
+      setZenMode(zenMode);
+      getMetronomeEngine().setConfig({ visualOffsetMs: latencyOffset });
+      setStatus("Preferences saved.");
+    } else {
+      setStatus("Failed to save preferences.");
+    }
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPwMessage(null);
+    const res = await fetch("/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setPwMessage("Password updated. Other sessions have been signed out.");
+    } else {
+      setPwMessage(data.error || "Unable to update password.");
+    }
+  }
+
+  return (
+    <div
+      data-testid="settings-root"
+      data-hydrated={hydrated ? "true" : "false"}
+      className="max-w-2xl space-y-6"
+    >
+      <h1 className="text-2xl font-bold">Settings</h1>
+
+      <form
+        onSubmit={savePreferences}
+        className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 space-y-5"
+      >
+        <h2 className="text-lg font-semibold">Practice &amp; Display Preferences</h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium">Playing Hand</label>
+            <div className="grid grid-cols-2 gap-2">
+              {(["RIGHT", "LEFT"] as const).map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => setLocalHandedness(h)}
+                  className={`min-h-[44px] rounded-xl border text-sm font-medium ${handedness === h
+                    ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                    : "border-slate-300 dark:border-slate-700"
+                    }`}
+                >
+                  {h === "RIGHT" ? "Right-Handed" : "Left-Handed"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium">Theme</label>
+            <div className="grid grid-cols-2 gap-2">
+              {(["dark", "light"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setLocalTheme(t)}
+                  className={`min-h-[44px] rounded-xl border text-sm font-medium capitalize ${theme === t
+                    ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                    : "border-slate-300 dark:border-slate-700"
+                    }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <label className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
+          <div>
+            <div className="text-sm font-medium">No-Mic / Play-Along Mode</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              Disable microphone scoring during songs &amp; drills (Tuner stays enabled).
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={noMicMode}
+            onChange={(e) => setLocalNoMic(e.target.checked)}
+            className="h-5 w-5 accent-brand-500"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
+          <div>
+            <div className="text-sm font-medium">Zen Mode (Calm Focus)</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              Hide streak counters, Rest Shields, and badge celebration banners for distraction-free practice.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            data-testid="settings-zen-mode-toggle"
+            checked={zenMode}
+            onChange={(e) => setLocalZenMode(e.target.checked)}
+            className="h-5 w-5 accent-brand-500"
+          />
+        </label>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label htmlFor="dailyGoal" className="block text-sm font-medium">
+              Daily Practice Goal ({dailyGoal} min)
+            </label>
+            <input
+              id="dailyGoal"
+              type="range"
+              min={10}
+              max={60}
+              step={5}
+              value={dailyGoal}
+              onChange={(e) => setDailyGoal(Number(e.target.value))}
+              className="w-full accent-brand-500"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="latencyOffset" className="block text-sm font-medium">
+              Audio Calibration Offset ({latencyOffset} ms)
+            </label>
+            <input
+              id="latencyOffset"
+              type="range"
+              min={-200}
+              max={200}
+              step={10}
+              value={latencyOffset}
+              onChange={(e) => setLatencyOffset(Number(e.target.value))}
+              className="w-full accent-brand-500 min-h-[36px]"
+            />
+          </div>
+        </div>
+
+        {/* Bluetooth & Output Latency Helper */}
+        <div
+          data-testid="bluetooth-calibration-box"
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/60 p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-semibold">
+                Bluetooth &amp; Audio Latency Calibration
+              </div>
+              <div className="text-xs text-slate-400">
+                Detected output latency:{" "}
+                {measuredLatencyMs !== null ? `${measuredLatencyMs} ms` : "Run test to detect"}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void runCalibrationBeep()}
+                className="min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5"
+              >
+                <Volume2 className="h-4 w-4 text-brand-400" />
+                <span>Play Sync Beep</span>
+              </button>
+              <button
+                type="button"
+                disabled={calibratingPingMs === null}
+                onClick={handleCalibrationTap}
+                className="min-h-[44px] px-3.5 rounded-xl bg-brand-500 disabled:opacity-50 text-white text-xs font-semibold"
+              >
+                Tap When Heard
+              </button>
+            </div>
+          </div>
+
+          {measuredLatencyMs !== null && measuredLatencyMs >= 80 && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                High audio output latency detected (common on Bluetooth headphones). Wired headphones or USB audio interfaces provide the tightest rhythm &amp; mic timing.
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            type="submit"
+            className="min-h-[44px] px-6 rounded-xl bg-brand-500 hover:bg-brand-600 text-sm font-semibold text-white"
+          >
+            Save Preferences
+          </button>
+          {status && <span className="text-sm text-emerald-400">{status}</span>}
+        </div>
+      </form>
+
+      <form
+        onSubmit={handleChangePassword}
+        className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 space-y-4"
+      >
+        <h2 className="text-lg font-semibold">Change Password</h2>
+        <div className="space-y-1.5">
+          <label htmlFor="currentPassword" className="block text-sm font-medium">
+            Current Password
+          </label>
+          <input
+            id="currentPassword"
+            type="password"
+            required
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 text-sm"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="newPassword" className="block text-sm font-medium">
+            New Password
+          </label>
+          <input
+            id="newPassword"
+            type="password"
+            required
+            minLength={8}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 text-sm"
+          />
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            type="submit"
+            className="min-h-[44px] px-6 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-surface-800 text-sm font-semibold"
+          >
+            Update Password
+          </button>
+          {pwMessage && <span className="text-sm text-brand-400">{pwMessage}</span>}
+        </div>
+      </form>
+
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 flex items-center justify-between gap-4">
+        <div>
+          <h2 className="text-base font-semibold">Session</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Sign out of FirstFret on this device.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={async () => {
+            await fetch("/api/auth/logout", { method: "POST" });
+            window.location.assign("/login");
+          }}
+          className="min-h-[44px] px-5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-surface-800 text-sm font-semibold shrink-0"
+        >
+          Log out
+        </button>
+      </div>
+    </div>
+  );
+}

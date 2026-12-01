@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js & TypeScript
+.next/
+out/
+build/
+*.tsbuildinfo
+
+# Vercel
+.vercel/
+
+# Environment (NEVER commit secrets)
+.env
+.env*.local
+
+# Testing
+coverage/
+playwright-report/
+test-results/
+src/tests/e2e/.fixtures/
+
+# OS & Logs
+.DS_Store
+*.log
+npm-debug.log*
+.data/
