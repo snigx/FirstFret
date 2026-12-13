@@ -402,3 +402,63 @@ This file records every implementation iteration in chronological order per `PRD
   - `npm run test:e2e`: Passed (`19/19` Playwright E2E tests in `17.8m`, verifying zero pre-tap sprint spoilers, `CHORD_CHROMAGRAM` HTTP `201` drill save, `bucket: "journal"` signed upload flow, `1280×720` sidebar layout, and full regression across all V1–V2.5 features & viewports).
 - **Known Gaps / Next Iteration Handoff**:
   - All 9 Round 4 items resolved and verified; committed on local `main`.
+
+
+## Iteration 14 — 2026-12-06 05:25
+- **Agent / Author**: Gemini Hydrogen
+- **Reference**: QA Audit Fix Handover (`AppShell.tsx` review fixes + full post-fix verification & live Chrome re-check)
+- **What Was Added / Changed**:
+  - **AppShell Race & Navigation Fixes (`src/components/AppShell.tsx`)**:
+    - Serialized `handleInstrumentSwitch` using `inFlightSwitchRef.current` so concurrent switches cannot overlap `PATCH /api/me/settings` requests.
+    - Tracked `lastConfirmedInstrumentRef` (synced on initial hydration, non-switching store updates, and confirmed `PATCH` `200` responses) so failed switches always roll back to the last DB-confirmed instrument.
+    - Updated `handleNavClick` to clear `pendingNavHrefRef.current = null` and `setPendingHref(null)` when clicking the current `pathname`.
+    - Separated `router.push(queuedHref)` from `router.refresh()` using `startTransition` and `pathnameRef` (calling `router.refresh()` only when staying on the current route).
+- **Tests & Build Verification Run (Post-Edit)**:
+  - `npm run typecheck`: Passed (`0` errors).
+  - `npm run lint`: Passed (`No ESLint warnings or errors`).
+  - `npm run test:unit`: Passed (`12` test files, `63/63` tests in `932ms`).
+  - `npm run build`: Passed (`Next.js 15.5.29`, `40/40` static/dynamic pages compiled + `public/worklets/{pitch,onset,chroma}-processor.js` + `public/models/basic-pitch/`).
+  - `npm run test:e2e`: Passed (`19/19` Playwright E2E tests in `10.6m` against restarted production server `npm run start` on `http://localhost:3000`).
+- **Live Chrome Re-Check (`1440×900` Desktop & `390×844` Phone)**:
+  - **Verified Fixed / Passing**:
+    - Zero `/favicon.ico` `404` errors across all 15 tested routes (`/icon.svg` returned `200`/`304`).
+    - Fast-nav instrument switch (`/dashboard` Guitar + immediate `Tuner` click -> rendered `Guitar Tuner`) and current-route click during switch (`/tuner` Ukulele + immediate `Tuner` click -> stayed on `Ukulele Tuner`) worked without stale queued redirects.
+    - Light Mode `/dashboard` card contrast and white-on-orange primary button contrast resolved: Lighthouse Accessibility scored **100** on `/`, `/dashboard` (Light & Dark), `/learn`, `/tuner`, `/chords`, and `/settings`.
+    - `/jam` Backing Mixer sliders now have accessible labels (`Agentic Browsing 100`, Accessibility `96`).
+    - `/practice` (OMC) and `/fretboard` (Sprint) initial timers show `1:00`; `/dashboard` Recent Drill Scores renders `"Open-Chord Mic · C, F, G, Am, Dm, G7 0%"`; Phone `390×844` `More navigation` drawer includes functional `Dark Mode`/`Light Mode` toggle and `Log out`; `/signup` and `/onboarding` form attribute DevTools warnings resolved.
+  - **Remaining Gaps Observed**:
+    - Staying on `/dashboard` when switching Guitar ↔ Ukulele still showed stale server-rendered Guitar text/lessons after `PATCH /api/me/settings` (`200`) + `GET /dashboard?_rsc=...` (`200`) until a manual browser reload.
+    - Remote DB/SSR latency remains high (`LCP: 5,828 ms`, `TTFB: 6 ms`, `Element render delay: 5,822 ms`, `CLS: 0.00`; auth/write APIs `11–16s`; SSR transitions `4–12s`).
+    - Denied-mic inline alerts were inconclusive in interactive macOS Chrome (native permission prompt stayed pending rather than rejecting `getUserMedia`).
+    - Minor remaining UI/A11y items: `/jam` `"Tap any fret dot to audition note"` `text-slate-500` contrast (`3.91:1`); `/tuner` headstock peg `label-content-name-mismatch` still flagged by Lighthouse; missing `id`/`name` form attributes on `/jam`, `/fretboard`, `/journal`, `/songs`, `/chords`, `/ear-training`; floating `Metronome` pill still overlaps content at `scrollY = 0` on `/dashboard` (desktop/phone) and `/settings` (`390×844`).
+
+
+## Iteration 15 — 2026-12-13 04:30
+- **Agent / Author**: Gemini Hydrogen
+- **Reference**: Remaining QA Audit Gaps Fix Pass (Dashboard reactivity, query parallelization, Metronome dock non-overlap, A11y/contrast, denied-mic alert, form `id`/`name` cleanup)
+- **What Was Added / Changed**:
+  - **Reactive `/dashboard` & Reduced DB Round-Trips (`src/components/DashboardClient.tsx`, `src/app/dashboard/page.tsx`, `src/app/api/me/settings/route.ts`)**:
+    - Extracted `DashboardClient` subscribing to `useAppStore((s) => s.activeInstrument)` and precomputing `viewsByInstrument` (`GUITAR` & `UKULELE`) on the server so switching Guitar ↔ Ukulele in the sidebar updates `/dashboard` instantaneously without waiting on an RSC reload.
+    - Set `export const dynamic = "force-dynamic"` on `dashboard/page.tsx`, switched initial auth fetch from deep 5-table `getCurrentSessionUser()` to `getSessionAccount()` followed by one parallel `Promise.all` batch across profiles, custom songs, drill records, `userLessonProgress.groupBy`, and ear training scores, and added `revalidatePath("/", "layout")` + `revalidatePath("/dashboard")` in `PATCH /api/me/settings`.
+  - **Non-Overlapping Metronome Dock (`src/components/MetronomeWidget.tsx`, `src/components/AppShell.tsx`, `src/app/{tuner,fretboard,chords}/page.tsx`)**:
+    - Replaced the fixed bottom-right floating `Metronome` pill with an inline top-right utility strip button (`flex justify-end` above page content in `AppShell` and guest views) and anchored the `Precision Metronome` dialog cleanly at top-right (`fixed top-[68px] xl:top-16 right-3 sm:right-6 z-50`), eliminating overlap at `scrollY = 0` on both `1440×900` Desktop and `390×844` Phone viewports.
+  - **Accessibility, Contrast & Denied-Mic Feedback (`src/components/HeadstockSvg.tsx`, `src/components/JamTrackClient.tsx`, `src/components/RhythmTrainerClient.tsx`)**:
+    - Removed redundant `aria-label` on `HeadstockSvg` peg buttons in favor of whitespace-separated visible text + `<span className="sr-only"> — play reference tone</span>` and increased Light Mode secondary label contrast (`text-slate-600 dark:text-slate-400`), resolving Lighthouse `label-content-name-mismatch`.
+    - Updated `"Tap any fret dot to audition note"` in `JamTrackClient.tsx` from `text-slate-500` (`3.91:1`) to `text-slate-600 dark:text-slate-300`.
+    - Added inline `micError` alert (`data-testid="rhythm-mic-error"`) in `RhythmTrainerClient.tsx` for `noMicMode`, unsupported `getUserMedia`, and denied-mic errors.
+  - **Form Control `id`/`name` Completeness (`src/components/{Chords,Fretboard,JamTrack,LocalLooper,MetronomeWidget,Practice,PracticeJournal,RhythmTrainer,Settings,SongPlayer,Songs,Tuner}Client.tsx`)**:
+    - Added explicit `id` and `name` attributes to every remaining `<input>`, `<select>`, and `<textarea>` across `src/` (`0` remaining).
+- **Tests & Verification Run**:
+  - `npm run typecheck`: Passed (`0` errors).
+  - `npm run lint`: Passed (`No ESLint warnings or errors`).
+  - `npm run test:unit`: Passed (`12` test files, `63/63` tests in `1.03s`).
+  - `npm run build`: Passed (`Next.js 15.5.29`, `39/39` static/dynamic pages compiled + AudioWorklets + BasicPitch models).
+  - **Supabase Restore & Full DB Verification (`supabase_mcp`)**: Restored paused project `oppxriiwcdkvhviscofs` (`INACTIVE` → `ACTIVE_HEALTHY`); `npx prisma migrate status` confirmed `Database schema is up to date!`.
+  - `npm run test:e2e`: Passed (**`19/19`** Playwright E2E tests in `10.5m` against restarted production server `http://localhost:3000`).
+  - **Live Chrome Verification (`1440×900` Desktop & `390×844` Phone, both guest & fresh authenticated session `qa_final_202612130512@example.com`)**:
+    - `/dashboard` Instant Instrument Switch: Switching `Guitar ↔ Ukulele` in the sidebar updated subtitle, Week-1 Survival Guide, Daily Practice routine, Quick Actions, and Recommended Lessons **immediately without browser reload** alongside `PATCH /api/me/settings [200]`.
+    - Metronome Dock Clearance (`scrollY = 0`): Sits in its own dedicated top-right utility row with **0 overlap** across `/tuner`, `/chords`, `/fretboard`, `/dashboard` (`1440×900` & `390×844`), and `/settings` (`390×844`).
+    - `/tuner`: Lighthouse Accessibility **100** (`Passed: 30, Failed: 0`, `label-content-name-mismatch` resolved).
+    - `/jam`: Lighthouse Accessibility **100** (`Passed: 31, Failed: 0`, `"Tap any fret dot to audition note"` contrast fixed), Best Practices **100**, SEO **100**, Agentic Browsing **100**.
+    - Console, Network & Form Attributes: `0` `/favicon.ico` `404`s, `0` console/runtime errors, `0` HTTP `>= 400` responses, and `0` DevTools `"A form field element should have an id or name attribute"` warnings across `/`, `/login`, `/signup`, `/tuner`, `/chords`, `/fretboard`, `/dashboard`, `/jam`, `/practice`, `/songs`, `/journal`, `/ear-training`, and `/settings`.
+    - `/dashboard` Performance Trace & Navigation Timings: LCP improved from `5,828 ms` → **`4,964 ms`** (`TTFB: 12 ms`, `Element render delay: 4,951 ms` over remote Sydney Supabase DB, `CLS: 0.00`); SPA sidebar navigations (`/practice` → `/songs` → `/journal` → `/ear-training`) measured **`~1s`**; onboarding/auth DB round-trips measured `~8–14s` locally due to remote `ap-southeast-2` RTT.

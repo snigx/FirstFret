@@ -86,6 +86,7 @@ export function FretboardClient({
   const [sprintSavedMsg, setSprintSavedMsg] = useState<string | null>(null);
   const [showGuestModal, setShowGuestModal] = useState(false);
   const [sprintMicActive, setSprintMicActive] = useState(false);
+  const [sprintMicError, setSprintMicError] = useState<string | null>(null);
 
   const sprintEndTimeMsRef = useRef<number | null>(null);
   const sprintDoneRef = useRef(false);
@@ -266,11 +267,19 @@ export function FretboardClient({
   }
 
   async function toggleSprintMic() {
+    setSprintMicError(null);
     if (sprintMicActive) {
       stopSprintMic();
       return;
     }
-    if (noMicMode || !navigator.mediaDevices?.getUserMedia) return;
+    if (noMicMode) {
+      setSprintMicError("No-Mic Mode is enabled in Settings. Disable it to verify sprint notes via microphone.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setSprintMicError("Microphone capture is unavailable in this browser. Tap fretboard dots directly instead.");
+      return;
+    }
 
     const seq = ++micSeqRef.current;
     const isStale = () => !isMountedRef.current || micSeqRef.current !== seq;
@@ -354,7 +363,10 @@ export function FretboardClient({
     } catch {
       stream?.getTracks().forEach((t) => t.stop());
       if (ctx) void ctx.close().catch(() => {});
-      if (!isStale()) stopSprintMic();
+      if (!isStale()) {
+        stopSprintMic();
+        setSprintMicError("Microphone access was denied or no input device was found. Tap fretboard dots directly or allow mic access in browser settings.");
+      }
     }
   }
 
@@ -479,6 +491,8 @@ export function FretboardClient({
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-4 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <select
+              id="fretboard-tuning"
+              name="fretboardTuning"
               aria-label="Scale Tuning"
               value={tuningId}
               onChange={(e) => setTuningId(e.target.value)}
@@ -492,6 +506,8 @@ export function FretboardClient({
             </select>
 
             <select
+              id="fretboard-root"
+              name="fretboardRoot"
               aria-label="Scale Root"
               value={root}
               onChange={(e) => setRoot(e.target.value)}
@@ -505,6 +521,8 @@ export function FretboardClient({
             </select>
 
             <select
+              id="fretboard-scale"
+              name="fretboardScale"
               aria-label="Scale Type"
               value={scaleId}
               onChange={(e) => setScaleId(e.target.value as ScaleId)}
@@ -526,6 +544,7 @@ export function FretboardClient({
               </label>
               <input
                 id="capo-slider"
+                name="capoFret"
                 type="range"
                 min={0}
                 max={9}
@@ -551,7 +570,7 @@ export function FretboardClient({
                   onClick={() => setDisplayMode(m.id)}
                   className={`min-h-[44px] px-4 rounded-xl border text-xs font-semibold ${
                     displayMode === m.id
-                      ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                      ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                       : "border-slate-300 dark:border-slate-700"
                   }`}
                 >
@@ -601,7 +620,7 @@ export function FretboardClient({
               <span className="inline-flex items-center gap-1.5 font-extrabold tabular-nums">
                 <Timer className="h-4 w-4 text-brand-400" />
                 <span data-testid="sprint-timer">
-                  0:{String(sprintSecondsLeft).padStart(2, "0")}
+                  {Math.floor(Math.max(0, Math.floor(sprintSecondsLeft)) / 60)}:{String(Math.max(0, Math.floor(sprintSecondsLeft)) % 60).padStart(2, "0")}
                 </span>
               </span>
               <span className="font-bold text-emerald-400">
@@ -686,6 +705,16 @@ export function FretboardClient({
               )}
             </div>
           </div>
+
+          {sprintMicError && (
+            <div
+              role="alert"
+              data-testid="sprint-mic-error"
+              className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300"
+            >
+              {sprintMicError}
+            </div>
+          )}
 
           {sprintFeedback && (
             <div

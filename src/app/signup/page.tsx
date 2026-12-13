@@ -81,7 +81,9 @@ export default function SignupPage() {
             </label>
             <input
               id="name"
+              name="name"
               type="text"
+              autoComplete="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={60}
@@ -96,6 +98,7 @@ export default function SignupPage() {
             </label>
             <input
               id="email"
+              name="email"
               type="email"
               required
               autoComplete="email"
@@ -113,6 +116,7 @@ export default function SignupPage() {
             <div className="relative">
               <input
                 id="password"
+                name="password"
                 type={showPassword ? "text" : "password"}
                 required
                 minLength={8}
@@ -146,6 +150,7 @@ export default function SignupPage() {
             </label>
             <input
               id="confirmPassword"
+              name="confirmPassword"
               type={showPassword ? "text" : "password"}
               required
               minLength={8}

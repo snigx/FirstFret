@@ -32,7 +32,7 @@ test.describe("Phase 3 — Chord/Scale Library & Daily Practice Engine", () => {
     await page.getByTestId("omc-start-btn").click();
 
     // Simulate 20 chord switches rapidly (<300ms apart) and verify timer still counts down
-    await expect(page.getByTestId("omc-timer")).toHaveText("0:60");
+    await expect(page.getByTestId("omc-timer")).toHaveText("1:00");
     for (let i = 0; i < 8; i++) {
       await page.keyboard.press("Space");
       await page.waitForTimeout(250);

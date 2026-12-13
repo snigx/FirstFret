@@ -187,7 +187,7 @@ export function PracticeJournalClient({
     }
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setErrorMsg("MediaRecorder or microphone access is unavailable in this browser.");
+      setErrorMsg("Microphone recording is unavailable in this browser or requires HTTPS. Check browser site permissions and try again.");
       return;
     }
 
@@ -251,7 +251,7 @@ export function PracticeJournalClient({
         }
       }, 250);
     } catch {
-      setErrorMsg("Microphone/camera permission denied or device unavailable.");
+      setErrorMsg("Microphone/camera permission was denied or no input device was detected. Allow access in your browser site settings and try again.");
     }
   }
 
@@ -497,6 +497,8 @@ export function PracticeJournalClient({
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <select
+            id="journal-milestone-tag"
+            name="journalMilestoneTag"
             aria-label="Milestone Tag"
             value={milestoneTag}
             onChange={(e) => setMilestoneTag(e.target.value as JournalMilestoneTag)}
@@ -510,6 +512,8 @@ export function PracticeJournalClient({
           </select>
 
           <input
+            id="journal-chord-ref"
+            name="journalChordRef"
             type="text"
             aria-label="Chord or Song Reference"
             value={chordOrSongRef}
@@ -519,6 +523,8 @@ export function PracticeJournalClient({
           />
 
           <input
+            id="journal-bpm"
+            name="journalBpm"
             type="number"
             aria-label="Take BPM"
             min={30}
@@ -530,6 +536,8 @@ export function PracticeJournalClient({
         </div>
 
         <input
+          id="journal-notes"
+          name="journalNotes"
           type="text"
           aria-label="Session Notes"
           value={notes}
@@ -637,8 +645,8 @@ export function PracticeJournalClient({
           <h2 className="text-lg font-bold">Side-by-Side Progress Compare</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {[
-              { label: "Baseline (Take A)", selectedId: compareAId, setId: setCompareAId, entry: compareA },
-              { label: "Latest (Take B)", selectedId: compareBId, setId: setCompareBId, entry: compareB },
+              { id: "a", label: "Baseline (Take A)", selectedId: compareAId, setId: setCompareAId, entry: compareA },
+              { id: "b", label: "Latest (Take B)", selectedId: compareBId, setId: setCompareBId, entry: compareB },
             ].map((slot) => (
               <div
                 key={slot.label}
@@ -649,6 +657,8 @@ export function PracticeJournalClient({
                     {slot.label}
                   </span>
                   <select
+                    id={`journal-compare-${slot.id}`}
+                    name={`journalCompare_${slot.id}`}
                     aria-label={slot.label}
                     value={slot.selectedId}
                     onChange={(e) => slot.setId(e.target.value)}

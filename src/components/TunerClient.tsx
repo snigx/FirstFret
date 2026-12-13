@@ -381,6 +381,7 @@ export function TunerClient({
         <div className="flex flex-wrap items-center gap-2">
           <select
             id="tuning-preset"
+            name="tuningPreset"
             aria-label="Tuning Preset"
             data-testid="tuning-preset-select"
             value={activePreset.id}
@@ -488,6 +489,7 @@ export function TunerClient({
         <TunerMeter
           reading={reading}
           isListening={isListening}
+          micError={micError}
           inTuneProgressPct={inTuneProgressPct}
           strings={activePreset.strings}
           tunedStrings={tunedStrings}

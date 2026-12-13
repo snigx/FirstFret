@@ -22,28 +22,28 @@ export default function LandingPage() {
             15-minute guided routines, 3-tier lessons, and interactive practice
             songs on your laptop, iPad, or phone.
           </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <Link
               href="/signup"
-              className="w-full sm:w-auto min-h-[48px] px-7 flex items-center justify-center rounded-xl bg-brand-500 hover:bg-brand-600 text-base font-semibold text-white transition-colors"
+              className="w-full sm:w-auto min-h-[48px] px-5 flex items-center justify-center rounded-xl bg-brand-500 hover:bg-brand-600 text-sm sm:text-base font-semibold text-white whitespace-nowrap transition-colors"
             >
               Create Free Account
             </Link>
             <Link
               href="/tuner"
-              className="w-full sm:w-auto min-h-[48px] px-7 flex items-center justify-center rounded-xl border border-slate-700 hover:bg-surface-800 text-base font-medium text-slate-200 transition-colors"
+              className="w-full sm:w-auto min-h-[48px] px-5 flex items-center justify-center rounded-xl border border-slate-700 hover:bg-surface-800 text-sm sm:text-base font-medium text-slate-200 whitespace-nowrap transition-colors"
             >
               Try Free Tuner
             </Link>
             <Link
               href="/chords"
-              className="w-full sm:w-auto min-h-[48px] px-7 flex items-center justify-center rounded-xl border border-slate-700 hover:bg-surface-800 text-base font-medium text-slate-200 transition-colors"
+              className="w-full sm:w-auto min-h-[48px] px-5 flex items-center justify-center rounded-xl border border-slate-700 hover:bg-surface-800 text-sm sm:text-base font-medium text-slate-200 whitespace-nowrap transition-colors"
             >
               Explore Chords
             </Link>
             <Link
               href="/login"
-              className="w-full sm:w-auto min-h-[48px] px-7 flex items-center justify-center rounded-xl border border-slate-700 hover:bg-surface-800 text-base font-medium text-slate-200 transition-colors"
+              className="w-full sm:w-auto min-h-[48px] px-5 flex items-center justify-center rounded-xl border border-slate-700 hover:bg-surface-800 text-sm sm:text-base font-medium text-slate-200 whitespace-nowrap transition-colors"
             >
               I already have an account
             </Link>

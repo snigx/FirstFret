@@ -237,11 +237,10 @@ export function SongsClient({
             data-testid="playable-filter-toggle"
             aria-pressed={playableOnly}
             onClick={() => setPlayableOnly((v) => !v)}
-            className={`min-h-[44px] px-4 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
-              playableOnly
-                ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
-                : "border-slate-300 dark:border-slate-700"
-            }`}
+            className={`min-h-[44px] px-4 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${playableOnly
+              ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+              : "border-slate-300 dark:border-slate-700"
+              }`}
           >
             <Filter className="h-4 w-4" />
             <span>Playable With My Known Chords</span>
@@ -253,11 +252,10 @@ export function SongsClient({
             data-testid="easy-mode-filter-toggle"
             aria-pressed={allowEasyChords}
             onClick={() => setAllowEasyChords((v) => !v)}
-            className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold transition-colors ${
-              allowEasyChords
-                ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
-                : "border-slate-300 dark:border-slate-700 text-slate-400"
-            }`}
+            className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold transition-colors ${allowEasyChords
+              ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+              : "border-slate-300 dark:border-slate-700 text-slate-400"
+              }`}
           >
             {allowEasyChords
               ? "Easy Chord Substitutions Included (e.g. F → Fmaj7)"
@@ -306,11 +304,10 @@ export function SongsClient({
                   {song.requiredChords.map((c) => (
                     <span
                       key={c}
-                      className={`px-2 py-0.5 rounded text-xs font-mono ${
-                        missingChords.includes(c)
-                          ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                          : "bg-slate-200 dark:bg-surface-800"
-                      }`}
+                      className={`px-2 py-0.5 rounded text-xs font-mono ${missingChords.includes(c)
+                        ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                        : "bg-slate-200 dark:bg-surface-800"
+                        }`}
                     >
                       {c}
                     </span>
@@ -408,6 +405,9 @@ export function SongsClient({
             )}
 
             <textarea
+              id="custom-chordpro-content"
+              name="customChordProContent"
+              aria-label="ChordPro song text"
               value={customContent}
               onChange={(e) => setCustomContent(e.target.value)}
               rows={9}

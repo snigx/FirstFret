@@ -560,6 +560,8 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
               <Minus className="h-4 w-4" />
             </button>
             <input
+              id="song-tempo-slider"
+              name="songTempoPct"
               type="range"
               aria-label="Tempo percentage"
               min={25}
@@ -601,6 +603,8 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
               <Minus className="h-4 w-4" />
             </button>
             <input
+              id="song-transpose-slider"
+              name="songTransposeSemitones"
               type="range"
               aria-label="Transpose semitones"
               min={-6}
@@ -633,6 +637,8 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
+              id="song-loop-start"
+              name="songLoopStartBar"
               aria-label="Loop Start Bar"
               value={loopStartBar}
               onChange={(e) => setLoopStartBar(Number(e.target.value))}
@@ -645,6 +651,8 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
               ))}
             </select>
             <select
+              id="song-loop-end"
+              name="songLoopEndBar"
               aria-label="Loop End Bar"
               value={clampedLoopEnd}
               onChange={(e) => setLoopEndBar(Number(e.target.value))}
@@ -829,11 +837,12 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
         {/* Left: Interactive Bar & ChordPro Sheet */}
         <div className="space-y-4">
           <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
-                Interactive Bar Grid (Tap any bar to set Loop A/B)
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Interactive Bar Grid{" "}
+                <span className="font-normal normal-case">(tap bar to loop)</span>
               </h2>
-              <span className="text-xs text-slate-400">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
                 Beat {activeBeatInBar + 1}/{beatsPerBar}
               </span>
             </div>

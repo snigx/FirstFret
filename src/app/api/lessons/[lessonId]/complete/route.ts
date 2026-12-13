@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionAccount } from "@/lib/auth";
+import { getCachedLessonById, getCachedPublicSongs } from "@/lib/catalog-cache";
 import { getDefaultTuningId } from "@/core/tunings/presets";
 import { filterPlayableSongs } from "@/core/chordpro";
 
@@ -8,13 +9,15 @@ export async function POST(
   _request: NextRequest,
   context: { params: Promise<{ lessonId: string }> }
 ) {
-  const user = await getSessionAccount();
+  const { lessonId } = await context.params;
+  const [user, lesson, publicSongs] = await Promise.all([
+    getSessionAccount(),
+    getCachedLessonById(lessonId),
+    getCachedPublicSongs(),
+  ]);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  const { lessonId } = await context.params;
-  const lesson = await prisma.lesson.findUnique({ where: { id: lessonId } });
   if (!lesson) {
     return NextResponse.json({ error: "Lesson not found." }, { status: 404 });
   }
@@ -31,6 +34,9 @@ export async function POST(
       activeTuningId: getDefaultTuningId(lesson.instrument),
       ukuleleType: lesson.instrument === "UKULELE" ? "HIGH_G" : null,
       guitarStyle: lesson.instrument === "GUITAR" ? "acoustic" : null,
+    },
+    include: {
+      knownChords: { select: { chordName: true } },
     },
   });
 
@@ -70,14 +76,15 @@ export async function POST(
     }),
   ]);
 
-  const [knownChordsRows, instrumentSongs] = await Promise.all([
-    prisma.knownChord.findMany({ where: { profileId: profile.id } }),
-    prisma.song.findMany({
-      where: { instrument: lesson.instrument, isPublic: true },
-    }),
-  ]);
-
-  const knownChords = knownChordsRows.map((k) => k.chordName);
+  const knownChords = Array.from(
+    new Set([
+      ...profile.knownChords.map((k) => k.chordName),
+      ...lesson.teachesChords,
+    ])
+  );
+  const instrumentSongs = publicSongs.filter(
+    (s) => s.instrument === lesson.instrument
+  );
   const { playable } = filterPlayableSongs(instrumentSongs, knownChords);
 
   return NextResponse.json({

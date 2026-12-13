@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { startTransition, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -66,6 +66,13 @@ export function AppShell({
   const router = useRouter();
   const [moreNavOpen, setMoreNavOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const [switchingInstrument, setSwitchingInstrument] = useState(false);
+  const inFlightSwitchRef = useRef<Promise<void> | null>(null);
+  const switchingInstrumentRef = useRef(false);
+  const pendingNavHrefRef = useRef<string | null>(null);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
   const {
     activeInstrument,
     handedness,
@@ -75,16 +82,36 @@ export function AppShell({
     hydrate,
   } = useAppStore();
 
+  const lastConfirmedInstrumentRef = useRef<InstrumentType>(
+    initialSettings?.activeInstrument ?? activeInstrument
+  );
+
   useEffect(() => {
     setMoreNavOpen(false);
     setPendingHref(null);
   }, [pathname]);
 
   useEffect(() => {
-    if (initialSettings) {
+    if (!moreNavOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreNavOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [moreNavOpen]);
+
+  useEffect(() => {
+    if (initialSettings && !switchingInstrumentRef.current) {
+      lastConfirmedInstrumentRef.current = initialSettings.activeInstrument;
       hydrate(initialSettings);
     }
   }, [initialSettings, hydrate]);
+
+  useEffect(() => {
+    if (!switchingInstrumentRef.current) {
+      lastConfirmedInstrumentRef.current = activeInstrument;
+    }
+  }, [activeInstrument]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -96,13 +123,79 @@ export function AppShell({
   }, [theme]);
 
   async function handleInstrumentSwitch(next: InstrumentType) {
+    if (inFlightSwitchRef.current) {
+      return inFlightSwitchRef.current;
+    }
+    if (next === lastConfirmedInstrumentRef.current && next === activeInstrument) {
+      return;
+    }
+
+    switchingInstrumentRef.current = true;
+    setSwitchingInstrument(true);
     setActiveInstrument(next);
-    await fetch("/api/me/settings", {
+
+    const requestPromise = fetch("/api/me/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
+      cache: "no-store",
       body: JSON.stringify({ activeInstrument: next }),
-    }).catch(() => { });
-    router.refresh();
+    })
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`Settings update failed (${res.status})`);
+        }
+        lastConfirmedInstrumentRef.current = next;
+        const queuedHref = pendingNavHrefRef.current;
+        pendingNavHrefRef.current = null;
+        startTransition(() => {
+          if (queuedHref && queuedHref !== pathnameRef.current) {
+            router.push(queuedHref);
+          } else {
+            setPendingHref(null);
+            router.refresh();
+          }
+        });
+      })
+      .catch(() => {
+        setActiveInstrument(lastConfirmedInstrumentRef.current);
+        const queuedHref = pendingNavHrefRef.current;
+        pendingNavHrefRef.current = null;
+        if (queuedHref && queuedHref !== pathnameRef.current) {
+          startTransition(() => {
+            router.push(queuedHref);
+          });
+        } else {
+          setPendingHref(null);
+        }
+      })
+      .finally(() => {
+        inFlightSwitchRef.current = null;
+        switchingInstrumentRef.current = false;
+        setSwitchingInstrument(false);
+      });
+
+    inFlightSwitchRef.current = requestPromise;
+    await requestPromise;
+  }
+
+  function handleNavClick(
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string
+  ) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+      return;
+    }
+    setMoreNavOpen(false);
+    if (href === pathname) {
+      pendingNavHrefRef.current = null;
+      setPendingHref(null);
+      return;
+    }
+    setPendingHref(href);
+    if (inFlightSwitchRef.current) {
+      e.preventDefault();
+      pendingNavHrefRef.current = href;
+    }
   }
 
   async function handleThemeToggle() {
@@ -112,7 +205,7 @@ export function AppShell({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ theme: next }),
-    }).catch(() => { });
+    }).catch(() => {});
   }
 
   async function handleLogout() {
@@ -129,6 +222,7 @@ export function AppShell({
       >
         <Link
           href="/dashboard"
+          onClick={(e) => handleNavClick(e, "/dashboard")}
           className="flex items-center gap-2.5 px-2 mb-6 min-h-[44px] text-xl font-bold tracking-tight"
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-500 text-white">
@@ -147,13 +241,18 @@ export function AppShell({
             <button
               key={inst}
               type="button"
-              onClick={() => handleInstrumentSwitch(inst)}
-              className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors ${activeInstrument === inst
-                ? "bg-brand-500 text-white shadow-sm"
-                : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                }`}
+              disabled={switchingInstrument && activeInstrument !== inst}
+              onClick={() => void handleInstrumentSwitch(inst)}
+              className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                activeInstrument === inst
+                  ? "bg-brand-500 text-white shadow-sm"
+                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+              }`}
             >
-              {inst === "GUITAR" ? "Guitar" : "Ukulele"}
+              <span>{inst === "GUITAR" ? "Guitar" : "Ukulele"}</span>
+              {switchingInstrument && activeInstrument === inst && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              )}
             </button>
           ))}
         </div>
@@ -166,13 +265,12 @@ export function AppShell({
               <Link
                 key={href}
                 href={href}
-                onClick={() => {
-                  if (href !== pathname) setPendingHref(href);
-                }}
-                className={`flex items-center justify-between gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium transition-colors ${active || pending
-                  ? "bg-brand-500/15 text-brand-600 dark:text-brand-400"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-surface-800"
-                  }`}
+                onClick={(e) => handleNavClick(e, href)}
+                className={`flex items-center justify-between gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium transition-colors ${
+                  active || pending
+                    ? "bg-brand-500/15 text-brand-700 dark:text-brand-400"
+                    : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-surface-800"
+                }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <Icon className="h-5 w-5 shrink-0" />
@@ -184,25 +282,26 @@ export function AppShell({
           })}
           <Link
             href="/settings"
-            onClick={() => {
-              if (pathname !== "/settings") setPendingHref("/settings");
-            }}
-            className={`flex items-center justify-between gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium transition-colors ${pathname === "/settings" || pendingHref === "/settings"
-              ? "bg-brand-500/15 text-brand-600 dark:text-brand-400"
-              : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-surface-800"
-              }`}
+            onClick={(e) => handleNavClick(e, "/settings")}
+            className={`flex items-center justify-between gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium transition-colors ${
+              pathname === "/settings" || pendingHref === "/settings"
+                ? "bg-brand-500/15 text-brand-700 dark:text-brand-400"
+                : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-surface-800"
+            }`}
           >
             <span className="flex items-center gap-3 min-w-0">
               <Settings className="h-5 w-5 shrink-0" />
               <span>Settings</span>
             </span>
-            {pendingHref === "/settings" && <Loader2 className="h-4 w-4 animate-spin shrink-0" />}
+            {pendingHref === "/settings" && (
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+            )}
           </Link>
         </nav>
 
         <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
           {handedness === "LEFT" && (
-            <div className="px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-medium">
+            <div className="px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 text-xs font-medium">
               Left-Handed Mode Active
             </div>
           )}
@@ -219,7 +318,7 @@ export function AppShell({
             </div>
             <button
               type="button"
-              onClick={handleThemeToggle}
+              onClick={() => void handleThemeToggle()}
               aria-label="Toggle theme"
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-surface-800"
             >
@@ -232,7 +331,7 @@ export function AppShell({
           </div>
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => void handleLogout()}
             className="w-full flex items-center justify-center gap-2 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium hover:bg-slate-100 dark:hover:bg-surface-800"
           >
             <LogOut className="h-4 w-4" />
@@ -243,7 +342,11 @@ export function AppShell({
 
       {/* Phone & iPad Top Header (< xl) */}
       <header className="xl:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-surface-900/95 backdrop-blur relative">
-        <Link href="/dashboard" className="flex items-center gap-2 font-bold text-base sm:text-lg min-h-[44px] shrink-0">
+        <Link
+          href="/dashboard"
+          onClick={(e) => handleNavClick(e, "/dashboard")}
+          className="flex items-center gap-2 font-bold text-base sm:text-lg min-h-[44px] shrink-0"
+        >
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500 text-white">
             <Guitar className="h-4 w-4" />
           </span>
@@ -259,13 +362,12 @@ export function AppShell({
               <Link
                 key={href}
                 href={href}
-                onClick={() => {
-                  if (href !== pathname) setPendingHref(href);
-                }}
-                className={`px-2.5 min-h-[44px] flex items-center gap-1 rounded-lg text-sm font-medium whitespace-nowrap ${active || pending
-                  ? "bg-brand-500/15 text-brand-600 dark:text-brand-400"
-                  : "text-slate-600 dark:text-slate-300"
-                  }`}
+                onClick={(e) => handleNavClick(e, href)}
+                className={`px-2.5 min-h-[44px] flex items-center gap-1 rounded-lg text-sm font-medium whitespace-nowrap ${
+                  active || pending
+                    ? "bg-brand-500/15 text-brand-700 dark:text-brand-400"
+                    : "text-slate-600 dark:text-slate-300"
+                }`}
               >
                 <span>{label}</span>
                 {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -280,11 +382,13 @@ export function AppShell({
               <button
                 key={inst}
                 type="button"
-                onClick={() => handleInstrumentSwitch(inst)}
-                className={`px-2.5 sm:px-3 min-h-[44px] min-w-[44px] rounded-md text-xs font-semibold ${activeInstrument === inst
-                  ? "bg-brand-500 text-white"
-                  : "text-slate-600 dark:text-slate-300"
-                  }`}
+                disabled={switchingInstrument && activeInstrument !== inst}
+                onClick={() => void handleInstrumentSwitch(inst)}
+                className={`px-2.5 sm:px-3 min-h-[44px] min-w-[44px] rounded-md text-xs font-semibold ${
+                  activeInstrument === inst
+                    ? "bg-brand-500 text-white"
+                    : "text-slate-600 dark:text-slate-300"
+                }`}
               >
                 {inst === "GUITAR" ? "Guitar" : "Uke"}
               </button>
@@ -292,6 +396,7 @@ export function AppShell({
           </div>
           <Link
             href="/settings"
+            onClick={(e) => handleNavClick(e, "/settings")}
             aria-label="Settings"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-surface-800"
           >
@@ -313,7 +418,7 @@ export function AppShell({
           <nav
             data-testid="mobile-more-nav-menu"
             aria-label="More pages navigation"
-            className="absolute top-full right-3 mt-1.5 w-56 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-900 shadow-2xl p-2 space-y-1 z-40"
+            className="absolute top-full right-3 mt-1.5 w-60 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-900 shadow-2xl p-2 space-y-1 z-50"
           >
             {EXTRA_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -322,30 +427,27 @@ export function AppShell({
                 <Link
                   key={href}
                   href={href}
-                  onClick={() => {
-                    setMoreNavOpen(false);
-                    if (href !== pathname) setPendingHref(href);
-                  }}
-                  className={`flex items-center justify-between gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium ${active || pending
-                    ? "bg-brand-500/15 text-brand-600 dark:text-brand-400"
-                    : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-surface-800"
-                    }`}
+                  onClick={(e) => handleNavClick(e, href)}
+                  className={`flex items-center justify-between gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium ${
+                    active || pending
+                      ? "bg-brand-500/15 text-brand-700 dark:text-brand-400"
+                      : "text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-surface-800"
+                  }`}
                 >
                   <span className="flex items-center gap-3">
                     <Icon className="h-4 w-4 shrink-0" />
                     <span>{label}</span>
                   </span>
-                  {pending && <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />}
+                  {pending && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  )}
                 </Link>
               );
             })}
             <div className="border-t border-slate-200 dark:border-slate-800 my-1" />
             <Link
               href="/settings"
-              onClick={() => {
-                setMoreNavOpen(false);
-                if (pathname !== "/settings") setPendingHref("/settings");
-              }}
+              onClick={(e) => handleNavClick(e, "/settings")}
               className="flex items-center justify-between gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-surface-800"
             >
               <span className="flex items-center gap-3">
@@ -356,19 +458,45 @@ export function AppShell({
                 <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
               )}
             </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setMoreNavOpen(false);
+                void handleThemeToggle();
+              }}
+              className="w-full flex items-center gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-surface-800"
+            >
+              {theme === "dark" ? (
+                <Sun className="h-4 w-4 shrink-0" />
+              ) : (
+                <Moon className="h-4 w-4 shrink-0" />
+              )}
+              <span>{theme === "dark" ? "Light Mode" : "Dark Mode"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMoreNavOpen(false);
+                void handleLogout();
+              }}
+              className="w-full flex items-center gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10"
+            >
+              <LogOut className="h-4 w-4 shrink-0" />
+              <span>Log out</span>
+            </button>
           </nav>
         )}
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 xl:pl-64 pb-24 md:pb-8">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      {/* Main Content with docked non-overlapping Metronome utility strip */}
+      <main className="flex-1 xl:pl-64 pb-20 md:pb-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-6">
+          <div className="flex justify-end mb-2">
+            <MetronomeDock />
+          </div>
           {children}
         </div>
       </main>
-
-      {/* Global Precision Metronome Dock */}
-      <MetronomeDock />
 
       {/* Phone Fixed Bottom Tab Bar (< md) */}
       <nav
@@ -383,13 +511,12 @@ export function AppShell({
             <Link
               key={href}
               href={href}
-              onClick={() => {
-                if (href !== pathname) setPendingHref(href);
-              }}
-              className={`flex flex-col items-center justify-center min-h-[56px] gap-0.5 text-[11px] font-medium ${active || pending
-                ? "text-brand-600 dark:text-brand-400"
-                : "text-slate-500 dark:text-slate-400"
-                }`}
+              onClick={(e) => handleNavClick(e, href)}
+              className={`flex flex-col items-center justify-center min-h-[56px] gap-0.5 text-[11px] font-medium ${
+                active || pending
+                  ? "text-brand-700 dark:text-brand-400"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
             >
               <Icon className={`h-5 w-5 ${pending ? "animate-pulse" : ""}`} />
               <span>{label}</span>

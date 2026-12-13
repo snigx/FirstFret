@@ -77,19 +77,6 @@ export async function POST(request: NextRequest) {
   const instrument =
     parsed.data.instrument ?? user.settings?.activeInstrument ?? "GUITAR";
 
-  const profile = await prisma.instrumentProfile.upsert({
-    where: { userId_instrument: { userId: user.id, instrument } },
-    update: {},
-    create: {
-      userId: user.id,
-      instrument,
-      level: "BEGINNER",
-      activeTuningId: getDefaultTuningId(instrument),
-      ukuleleType: instrument === "UKULELE" ? "HIGH_G" : null,
-      guitarStyle: instrument === "GUITAR" ? "acoustic" : null,
-    },
-  });
-
   const skillKey = `${parsed.data.drillType.toLowerCase()}:${parsed.data.targetKey}`;
   const displayName =
     parsed.data.drillType === "OMC"
@@ -108,9 +95,26 @@ export async function POST(request: NextRequest) {
                 ? `Open-Chord Recognition (${parsed.data.targetKey})`
                 : `Perfect Fast Changes (${parsed.data.targetKey.replace("-", " ↔ ")})`;
 
-  const existingMastery = await prisma.skillMastery.findUnique({
-    where: { profileId_skillKey: { profileId: profile.id, skillKey } },
+  const profile = await prisma.instrumentProfile.upsert({
+    where: { userId_instrument: { userId: user.id, instrument } },
+    update: {},
+    create: {
+      userId: user.id,
+      instrument,
+      level: "BEGINNER",
+      activeTuningId: getDefaultTuningId(instrument),
+      ukuleleType: instrument === "UKULELE" ? "HIGH_G" : null,
+      guitarStyle: instrument === "GUITAR" ? "acoustic" : null,
+    },
+    include: {
+      skillMasteries: {
+        where: { skillKey },
+        take: 1,
+      },
+    },
   });
+
+  const existingMastery = profile.skillMasteries[0] ?? null;
 
   const bestScore = Math.max(
     existingMastery?.bestMetric ?? 0,

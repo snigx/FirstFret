@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -38,6 +39,9 @@ export async function PATCH(request: NextRequest) {
       ...parsed.data,
     },
   });
+
+  revalidatePath("/", "layout");
+  revalidatePath("/dashboard");
 
   return NextResponse.json({ settings });
 }

@@ -221,6 +221,9 @@ export function LocalLooperClient() {
 
         <input
           ref={fileInputRef}
+          id="local-audio-file-input"
+          name="localAudioFile"
+          aria-label="Choose local audio file"
           type="file"
           accept="audio/*,.mp3,.wav,.m4a,.ogg"
           data-testid="local-audio-file-input"
@@ -296,6 +299,9 @@ export function LocalLooperClient() {
 
         {/* Scrubber */}
         <input
+          id="local-looper-scrubber"
+          name="localLooperScrubber"
+          aria-label="Playback position"
           type="range"
           min={0}
           max={Math.max(1, audioInfo?.durationSeconds ?? 1)}
@@ -337,6 +343,9 @@ export function LocalLooperClient() {
           </div>
 
           <input
+            id="local-looper-tempo-slider"
+            name="localLooperTempoPct"
+            aria-label="Playback speed percentage"
             type="range"
             min={25}
             max={125}

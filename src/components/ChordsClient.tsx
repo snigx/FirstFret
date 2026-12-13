@@ -97,13 +97,13 @@ function ChordCard({
           type="button"
           data-testid={`known-toggle-${activeVoicing.symbol}`}
           onClick={() => onToggleKnown(activeVoicing.symbol)}
-          className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+          className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
             isKnown
-              ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
-              : "border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:border-brand-500"
+              ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+              : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-brand-500"
           }`}
         >
-          <Check className="h-3.5 w-3.5" />
+          <Check className="h-3.5 w-3.5 shrink-0" />
           <span>{isKnown ? "Known" : "I Know This"}</span>
         </button>
       </div>
@@ -369,7 +369,7 @@ export function ChordsClient({
             data-testid="chords-to-fretboard-link"
             className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-brand-500 text-sm font-semibold flex items-center gap-2"
           >
-            <Compass className="h-4 w-4 text-brand-500" />
+            <Compass className="h-4 w-4 text-brand-700 dark:text-brand-400" />
             <span>Scale Fretboard</span>
           </Link>
         </div>
@@ -418,6 +418,8 @@ export function ChordsClient({
           <div className="relative">
             <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
+              id="chord-search"
+              name="chordSearch"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -428,6 +430,8 @@ export function ChordsClient({
           </div>
 
           <select
+            id="chord-tuning"
+            name="chordTuning"
             aria-label="Chord Tuning"
             value={activePreset.id}
             onChange={(e) => setTuningId(e.target.value)}
@@ -441,6 +445,8 @@ export function ChordsClient({
           </select>
 
           <select
+            id="chord-root-filter"
+            name="chordRootFilter"
             aria-label="Root Note"
             value={rootFilter}
             onChange={(e) => setRootFilter(e.target.value)}
@@ -455,6 +461,8 @@ export function ChordsClient({
           </select>
 
           <select
+            id="chord-quality-filter"
+            name="chordQualityFilter"
             aria-label="Chord Quality"
             value={qualityFilter}
             onChange={(e) => setQualityFilter(e.target.value)}
@@ -469,6 +477,8 @@ export function ChordsClient({
           </select>
 
           <select
+            id="chord-sort-mode"
+            name="chordSortMode"
             aria-label="Sort Chords"
             value={sortMode}
             onChange={(e) => setSortMode(e.target.value as ChordSortMode)}
@@ -489,6 +499,8 @@ export function ChordsClient({
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             <select
+              id="chord-transition-from"
+              name="chordTransitionFrom"
               aria-label="Transition From Chord"
               value={transitionFrom}
               onChange={(e) => setTransitionFrom(e.target.value)}
@@ -503,6 +515,8 @@ export function ChordsClient({
               )}
             </select>
             <select
+              id="chord-transition-to"
+              name="chordTransitionTo"
               aria-label="Transition To Chord"
               value={transitionTo}
               onChange={(e) => setTransitionTo(e.target.value)}

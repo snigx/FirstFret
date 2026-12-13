@@ -16,6 +16,7 @@ import type { StringSpec } from "@/core/tunings/presets";
 interface TunerMeterProps {
   reading: MatchedTunerReading | null;
   isListening: boolean;
+  micError?: string | null;
   inTuneProgressPct: number;
   strings: StringSpec[];
   tunedStrings: number[];
@@ -25,6 +26,7 @@ interface TunerMeterProps {
 export function TunerMeter({
   reading,
   isListening,
+  micError,
   inTuneProgressPct,
   strings,
   tunedStrings,
@@ -89,14 +91,23 @@ export function TunerMeter({
             type="button"
             data-testid="tuner-mic-toggle"
             onClick={onToggleMic}
-            className="min-h-[56px] min-w-[220px] px-7 py-4 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-base shadow-[0_0_24px_rgba(249,115,22,0.35)] flex items-center justify-center gap-2.5 animate-pulse"
+            className="min-h-[56px] min-w-[220px] px-7 py-4 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-base shadow-[0_0_24px_rgba(194,65,12,0.35)] flex items-center justify-center gap-2.5 animate-pulse"
           >
             <Mic className="h-5 w-5" />
             <span>Tap to Start Tuning</span>
           </button>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-            Processed locally in your browser — or tap any peg on the headstock to tune by ear.
-          </p>
+          {micError ? (
+            <p
+              role="alert"
+              className="text-xs text-red-600 dark:text-red-300 max-w-sm font-medium"
+            >
+              {micError}
+            </p>
+          ) : (
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
+              Processed locally in your browser — or tap any peg on the headstock to tune by ear.
+            </p>
+          )}
         </div>
       ) : (
         <div className="flex-1 flex flex-col justify-center space-y-5">

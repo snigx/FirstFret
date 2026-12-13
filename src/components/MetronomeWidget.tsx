@@ -86,6 +86,8 @@ export function MetronomePanel({ compact = false }: { compact?: boolean }) {
       </div>
 
       <input
+        id="metronome-bpm-slider"
+        name="metronomeBpm"
         type="range"
         aria-label="Metronome BPM"
         min={40}
@@ -132,7 +134,7 @@ export function MetronomePanel({ compact = false }: { compact?: boolean }) {
                   onClick={() => setTimeSignature(sig)}
                   className={`min-h-[44px] rounded-xl border text-xs font-semibold ${
                     timeSignature === sig
-                      ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                      ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                       : "border-slate-300 dark:border-slate-700"
                   }`}
                 >
@@ -154,7 +156,7 @@ export function MetronomePanel({ compact = false }: { compact?: boolean }) {
                   onClick={() => setSubdivision(sub.id)}
                   className={`min-h-[44px] rounded-xl border text-xs font-semibold ${
                     subdivision === sub.id
-                      ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                      ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                       : "border-slate-300 dark:border-slate-700"
                   }`}
                 >
@@ -173,6 +175,7 @@ export function MetronomePanel({ compact = false }: { compact?: boolean }) {
             </label>
             <select
               id="metronome-groove"
+              name="metronomeGroove"
               value={groove}
               onChange={(e) => setGroove(e.target.value as GrooveId)}
               className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-surface-800 px-3 text-sm"
@@ -195,16 +198,17 @@ export function MetronomeDock() {
     useMetronomeStore();
 
   return (
-    <>
+    <div className="relative inline-flex items-center">
       <button
         type="button"
         onClick={toggleDrawer}
         aria-label="Toggle Metronome"
+        aria-expanded={isDrawerOpen}
         data-testid="metronome-dock-toggle"
-        className={`fixed right-4 bottom-20 md:bottom-5 z-40 min-h-[44px] px-3.5 rounded-full shadow-lg border flex items-center gap-2 text-xs font-semibold transition-colors ${
+        className={`min-h-[44px] px-3.5 rounded-full shadow-sm border flex items-center gap-2 text-xs font-semibold transition-colors ${
           isPlaying
             ? "bg-brand-500 border-brand-400 text-white"
-            : "bg-white dark:bg-surface-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-brand-500"
+            : "bg-white dark:bg-surface-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-brand-500"
         }`}
       >
         <Drum className="h-4 w-4" />
@@ -215,11 +219,11 @@ export function MetronomeDock() {
         <div
           role="dialog"
           aria-label="Precision Metronome"
-          className="fixed right-4 bottom-32 md:bottom-20 z-50 w-[min(360px,calc(100vw-2rem))] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-900 shadow-2xl p-4 space-y-3"
+          className="fixed top-[68px] xl:top-16 right-3 sm:right-6 z-50 w-[min(360px,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-900 shadow-2xl p-4 space-y-3"
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-semibold text-sm">
-              <Drum className="h-4 w-4 text-brand-500" />
+              <Drum className="h-4 w-4 text-brand-700 dark:text-brand-400" />
               <span>Precision Metronome</span>
             </div>
             <button
@@ -234,6 +238,6 @@ export function MetronomeDock() {
           <MetronomePanel />
         </div>
       )}
-    </>
+    </div>
   );
 }

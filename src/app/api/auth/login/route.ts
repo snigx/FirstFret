@@ -40,9 +40,18 @@ export async function POST(request: NextRequest) {
 
     const user = await prisma.user.findUnique({
       where: { email },
-      include: {
-        settings: true,
-        instrumentProfiles: true,
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        passwordHash: true,
+        settings: {
+          select: {
+            onboardingCompleted: true,
+            activeInstrument: true,
+            theme: true,
+          },
+        },
       },
     });
 
@@ -76,7 +85,6 @@ export async function POST(request: NextRequest) {
         email: user.email,
         name: user.name,
         settings: user.settings,
-        instrumentProfiles: user.instrumentProfiles,
       },
     });
   } catch (error) {

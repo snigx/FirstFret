@@ -53,6 +53,7 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
 
   const [hits, setHits] = useState<RhythmHitLog[]>([]);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [micError, setMicError] = useState<string | null>(null);
 
   // 4-Click Acoustic Loopback Calibration state
   const [calibrating, setCalibrating] = useState(false);
@@ -152,11 +153,19 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
   }, []);
 
   async function startRhythmMic() {
+    setMicError(null);
     if (micActive) {
       stopMic();
       return;
     }
-    if (noMicMode || !navigator.mediaDevices?.getUserMedia) return;
+    if (noMicMode) {
+      setMicError("No-Mic Mode is active in Settings. Turn it off to detect strums with your microphone.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMicError("Microphone onset detection is unavailable in this browser. Use the Touch Tap Strums button instead.");
+      return;
+    }
 
     const seq = ++micSeqRef.current;
     const isStale = () => !isMountedRef.current || micSeqRef.current !== seq;
@@ -221,7 +230,10 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
     } catch {
       stream?.getTracks().forEach((t) => t.stop());
       if (ctx) void ctx.close().catch(() => {});
-      if (!isStale()) stopMic();
+      if (!isStale()) {
+        stopMic();
+        setMicError("Microphone access was denied or no input device was detected. Allow microphone permission in browser settings or tap strums manually.");
+      }
     }
   }
 
@@ -452,9 +464,11 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <label className="text-xs font-semibold flex items-center gap-2">
+          <label htmlFor="rhythm-trainer-bpm" className="text-xs font-semibold flex items-center gap-2">
             <span>{bpm} BPM</span>
             <input
+              id="rhythm-trainer-bpm"
+              name="rhythmTrainerBpm"
               type="range"
               aria-label="Rhythm Trainer BPM"
               min={50}
@@ -496,6 +510,16 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
             )}
           </div>
         </div>
+
+        {micError && (
+          <div
+            role="alert"
+            data-testid="rhythm-mic-error"
+            className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300"
+          >
+            {micError}
+          </div>
+        )}
 
         {/* Visual Beat / Silent Bar Display */}
         <div className="rounded-xl border border-slate-800 bg-surface-950/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

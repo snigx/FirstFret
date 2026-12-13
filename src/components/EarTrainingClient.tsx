@@ -245,7 +245,7 @@ export function EarTrainingClient({
     >
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2.5">
-          <Ear className="h-7 w-7 text-brand-500" />
+          <Ear className="h-7 w-7 text-brand-700 dark:text-brand-400" />
           <span>Ear Training Micro-Drills</span>
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">

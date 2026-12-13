@@ -39,55 +39,73 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: strength.error }, { status: 400 });
     }
 
-    const existing = await prisma.user.findUnique({ where: { email } });
-    if (existing) {
-      return NextResponse.json(
-        { error: "An account with this email already exists. Try logging in instead." },
-        { status: 409 }
-      );
-    }
-
     const passwordHash = await hashPassword(parsed.data.password);
 
-    const user = await prisma.user.create({
-      data: {
-        email,
-        name: parsed.data.name || null,
-        passwordHash,
-        settings: {
-          create: {
-            activeInstrument: "GUITAR",
-            handedness: "RIGHT",
-            theme: "dark",
-            dailyGoalMinutes: 15,
-            onboardingCompleted: false,
+    let user;
+    try {
+      user = await prisma.user.create({
+        data: {
+          email,
+          name: parsed.data.name || null,
+          passwordHash,
+          settings: {
+            create: {
+              activeInstrument: "GUITAR",
+              handedness: "RIGHT",
+              theme: "dark",
+              dailyGoalMinutes: 15,
+              onboardingCompleted: false,
+            },
+          },
+          instrumentProfiles: {
+            create: [
+              {
+                instrument: "GUITAR",
+                level: "BEGINNER",
+                activeTuningId: "guitar-standard",
+                guitarStyle: "acoustic",
+              },
+              {
+                instrument: "UKULELE",
+                level: "BEGINNER",
+                activeTuningId: "uke-standard",
+                ukuleleType: "HIGH_G",
+              },
+            ],
           },
         },
-        instrumentProfiles: {
-          create: [
-            {
-              instrument: "GUITAR",
-              level: "BEGINNER",
-              activeTuningId: "guitar-standard",
-              guitarStyle: "acoustic",
-            },
-            {
-              instrument: "UKULELE",
-              level: "BEGINNER",
-              activeTuningId: "uke-standard",
-              ukuleleType: "HIGH_G",
-            },
-          ],
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          settings: true,
+          instrumentProfiles: true,
         },
-      },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        settings: true,
-        instrumentProfiles: true,
-      },
-    });
+      });
+    } catch (createErr: unknown) {
+      if (
+        typeof createErr === "object" &&
+        createErr !== null &&
+        "code" in createErr &&
+        (createErr as { code?: string }).code === "P2002"
+      ) {
+        const target = (
+          createErr as { meta?: { target?: string | string[] } }
+        ).meta?.target;
+        const isEmailTarget =
+          target === undefined ||
+          (Array.isArray(target)
+            ? target.includes("email")
+            : String(target).includes("email"));
+        if (isEmailTarget) {
+          return NextResponse.json(
+            { error: "An account with this email already exists. Try logging in instead." },
+            { status: 409 }
+          );
+        }
+      }
+      throw createErr;
+    }
 
     await createSession(user.id);
 

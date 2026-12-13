@@ -485,6 +485,7 @@ export function JamTrackClient({
             </label>
             <input
               id="jam-chart-editor"
+              name="jamChartEditor"
               data-testid="jam-chart-input"
               type="text"
               value={chartText}
@@ -500,6 +501,9 @@ export function JamTrackClient({
             className="flex flex-col sm:flex-row gap-2 pt-1"
           >
             <input
+              id="jam-save-title"
+              name="jamSaveTitle"
+              aria-label="Save chart title"
               type="text"
               value={saveTitle}
               onChange={(e) => setSaveTitle(e.target.value)}
@@ -537,11 +541,13 @@ export function JamTrackClient({
           </div>
 
           <div className="space-y-3">
-            <label className="block space-y-1">
+            <label htmlFor="jam-groove-style" className="block space-y-1">
               <span className="text-xs font-semibold text-slate-400">
                 Groove Style
               </span>
               <select
+                id="jam-groove-style"
+                name="jamGrooveStyle"
                 value={style}
                 onChange={(e) => setStyle(e.target.value as JamStyle)}
                 className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-surface-800 px-3 text-sm"
@@ -555,11 +561,13 @@ export function JamTrackClient({
             </label>
 
             <div className="grid grid-cols-2 gap-3">
-              <label className="block space-y-1">
+              <label htmlFor="jam-tempo-slider" className="block space-y-1">
                 <span className="text-xs font-semibold text-slate-400">
                   Tempo: {bpm} BPM
                 </span>
                 <input
+                  id="jam-tempo-slider"
+                  name="jamTempoBpm"
                   type="range"
                   min={45}
                   max={210}
@@ -569,11 +577,13 @@ export function JamTrackClient({
                 />
               </label>
 
-              <label className="block space-y-1">
+              <label htmlFor="jam-time-signature" className="block space-y-1">
                 <span className="text-xs font-semibold text-slate-400">
                   Time Sig
                 </span>
                 <select
+                  id="jam-time-signature"
+                  name="jamTimeSignature"
                   value={timeSignature}
                   onChange={(e) => setTimeSignature(e.target.value)}
                   className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-surface-800 px-3 text-sm"
@@ -629,7 +639,7 @@ export function JamTrackClient({
                     className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center ${
                       muted
                         ? "border-red-500/40 bg-red-500/15 text-red-400"
-                        : "border-slate-300 dark:border-slate-700 text-slate-200"
+                        : "border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                     }`}
                   >
                     {muted ? (
@@ -640,12 +650,21 @@ export function JamTrackClient({
                   </button>
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between text-xs mb-0.5">
-                      <span className="font-semibold">{track.label}</span>
+                      <label
+                        htmlFor={`jam-mixer-${track.key}`}
+                        className="font-semibold"
+                      >
+                        {track.label}
+                      </label>
                       <span className="text-slate-400">
                         {muted ? "Muted" : `${Math.round(vol * 100)}%`}
                       </span>
                     </div>
                     <input
+                      id={`jam-mixer-${track.key}`}
+                      name={`jamMixer_${track.key}`}
+                      aria-label={`${track.label} volume`}
+                      aria-valuetext={muted ? "Muted" : `${Math.round(vol * 100)}%`}
                       type="range"
                       min={0}
                       max={100}
@@ -688,6 +707,8 @@ export function JamTrackClient({
 
           <div className="flex flex-wrap items-center gap-2">
             <select
+              id="jam-fretboard-tuning"
+              name="jamFretboardTuning"
               aria-label="Fretboard Tuning"
               value={tuningId}
               onChange={(e) => setTuningId(e.target.value)}
@@ -701,6 +722,8 @@ export function JamTrackClient({
             </select>
 
             <select
+              id="jam-context-scale"
+              name="jamContextScale"
               aria-label="Context Scale Overlay"
               value={backgroundScale}
               onChange={(e) => setBackgroundScale(e.target.value as ScaleId)}
@@ -715,7 +738,7 @@ export function JamTrackClient({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-3 text-xs text-slate-300">
+        <div className="flex flex-wrap gap-3 text-xs text-slate-700 dark:text-slate-300">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-3 w-3 rounded-full bg-[#f97316]" /> Root (R)
           </span>
@@ -728,7 +751,7 @@ export function JamTrackClient({
           <span className="inline-flex items-center gap-1.5">
             <span className="h-3 w-3 rounded-full bg-[#a855f7]" /> 7th / Ext (♭7 / 7)
           </span>
-          <span className="text-slate-500 flex items-center gap-1">
+          <span className="text-slate-600 dark:text-slate-300 flex items-center gap-1">
             <Plus className="h-3 w-3" /> Tap any fret dot to audition note
           </span>
         </div>

@@ -51,14 +51,16 @@ export default async function TunerPage() {
   return (
     <div className="min-h-screen bg-surface-950 text-slate-100 pb-20">
       <GuestHeader activePath="/tuner" />
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3 flex justify-end">
+        <MetronomeDock />
+      </div>
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-4">
         <TunerClient
           initialInstrument="GUITAR"
           initialTuningId="guitar-standard"
           isGuest
         />
       </main>
-      <MetronomeDock />
     </div>
   );
 }

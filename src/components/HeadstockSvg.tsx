@@ -51,7 +51,6 @@ export function HeadstockSvg({
         key={spec.stringNumber}
         type="button"
         data-testid={`peg-string-${spec.stringNumber}`}
-        aria-label={`String ${spec.stringNumber} ${spec.note} (${spec.frequencyHz} Hz)`}
         onClick={() => onPegClick(spec)}
         className={`relative min-h-[46px] min-w-[82px] sm:min-w-[92px] px-2.5 py-1.5 rounded-xl border text-left transition-all flex items-center justify-between gap-1.5 ${
           isTuned
@@ -61,11 +60,12 @@ export function HeadstockSvg({
               : "border-slate-300 dark:border-slate-700 bg-white dark:bg-surface-800 hover:border-brand-400"
         } ${side === "right" ? "flex-row-reverse text-right" : ""}`}
       >
-        <div>
-          <div className="text-sm font-bold leading-tight">{spec.note}</div>
-          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+        <div className="flex flex-col">
+          <span className="text-sm font-bold leading-tight">{spec.note} </span>
+          <span className="text-[10px] text-slate-600 dark:text-slate-400">
             Str {spec.stringNumber} · {spec.frequencyHz.toFixed(0)}Hz
-          </div>
+          </span>
+          <span className="sr-only"> — play reference tone</span>
         </div>
         {isTuned ? (
           <Check className="h-4 w-4 text-emerald-400 shrink-0" />

@@ -159,7 +159,7 @@ export function SettingsClient({
                   type="button"
                   onClick={() => setLocalHandedness(h)}
                   className={`min-h-[44px] rounded-xl border text-sm font-medium ${handedness === h
-                    ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                    ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                     : "border-slate-300 dark:border-slate-700"
                     }`}
                 >
@@ -178,7 +178,7 @@ export function SettingsClient({
                   type="button"
                   onClick={() => setLocalTheme(t)}
                   className={`min-h-[44px] rounded-xl border text-sm font-medium capitalize ${theme === t
-                    ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                    ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                     : "border-slate-300 dark:border-slate-700"
                     }`}
                 >
@@ -189,7 +189,7 @@ export function SettingsClient({
           </div>
         </div>
 
-        <label className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
+        <label htmlFor="settings-no-mic-mode" className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
           <div>
             <div className="text-sm font-medium">No-Mic / Play-Along Mode</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -197,6 +197,8 @@ export function SettingsClient({
             </div>
           </div>
           <input
+            id="settings-no-mic-mode"
+            name="noMicMode"
             type="checkbox"
             checked={noMicMode}
             onChange={(e) => setLocalNoMic(e.target.checked)}
@@ -204,7 +206,7 @@ export function SettingsClient({
           />
         </label>
 
-        <label className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
+        <label htmlFor="settings-zen-mode" className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
           <div>
             <div className="text-sm font-medium">Zen Mode (Calm Focus)</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -212,6 +214,8 @@ export function SettingsClient({
             </div>
           </div>
           <input
+            id="settings-zen-mode"
+            name="zenMode"
             type="checkbox"
             data-testid="settings-zen-mode-toggle"
             checked={zenMode}
@@ -227,6 +231,7 @@ export function SettingsClient({
             </label>
             <input
               id="dailyGoal"
+              name="dailyGoalMinutes"
               type="range"
               min={10}
               max={60}
@@ -243,6 +248,7 @@ export function SettingsClient({
             </label>
             <input
               id="latencyOffset"
+              name="audioLatencyOffsetMs"
               type="range"
               min={-200}
               max={200}
@@ -356,6 +362,7 @@ export function SettingsClient({
             <div className="relative">
               <input
                 id="currentPassword"
+                name="currentPassword"
                 type={showCurrentPassword ? "text" : "password"}
                 required
                 autoComplete="current-password"
@@ -385,6 +392,7 @@ export function SettingsClient({
             <div className="relative">
               <input
                 id="newPassword"
+                name="newPassword"
                 type={showNewPassword ? "text" : "password"}
                 required
                 minLength={8}

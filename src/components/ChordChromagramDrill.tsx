@@ -208,10 +208,17 @@ export function ChordChromagramDrill({
       }
       if (!isStale()) {
         stopMic();
+        const isPermissionOrDevice =
+          err instanceof Error &&
+          (err.name === "NotAllowedError" ||
+            err.name === "NotFoundError" ||
+            err.name === "PermissionDeniedError");
         setMicError(
-          err instanceof Error
-            ? err.message
-            : "Could not access microphone for open-chord chromagram drill."
+          isPermissionOrDevice
+            ? "Microphone access was denied or no microphone was detected. Allow mic access in browser settings, or tap Hear below."
+            : err instanceof Error
+              ? err.message
+              : "Microphone access was denied or unavailable. Tap Hear below to reference chord voicings."
         );
       }
     }

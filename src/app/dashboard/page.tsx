@@ -1,28 +1,62 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
-import {
-  ArrowRight,
-  Award,
-  BookOpen,
-  Compass,
-  Ear,
-  Flame,
-  Mic,
-  Music,
-  Shield,
-  Sliders,
-} from "lucide-react";
-import { getCurrentSessionUser } from "@/lib/auth";
+import { getSessionAccount } from "@/lib/auth";
 import { getCachedAllLessons, getCachedPublicSongs } from "@/lib/catalog-cache";
 import { prisma } from "@/lib/prisma";
-import { AppShell } from "@/components/AppShell";
-import { Week1SurvivalCard } from "@/components/Week1SurvivalCard";
+import {
+  DashboardClient,
+  type DashboardInstrumentView,
+} from "@/components/DashboardClient";
 import { getTuningById } from "@/core/tunings/presets";
 import { generateDailyRoutine } from "@/core/practice/routine";
 import { filterPlayableSongs } from "@/core/chordpro";
 
+export const dynamic = "force-dynamic";
+
+const DRILL_LABELS: Record<string, string> = {
+  OMC: "One-Minute Changes",
+  PERFECT_FAST: "Perfect Fast",
+  CHORD_PERFECT: "Chord Perfect",
+  SCALE_RUNNER: "Scale Runner",
+  FRETBOARD_SPRINT: "Fretboard Sprint",
+  RHYTHM_LOCK: "Rhythm Lock",
+  SILENT_BARS: "Silent Bars",
+  RHYTHM_PYRAMID: "Rhythm Pyramid",
+  CHORD_CHROMAGRAM: "Open-Chord Mic",
+};
+
+function formatDrillEntry(drillType: string, targetKey: string, score: number) {
+  const label = DRILL_LABELS[drillType] ?? drillType.replace(/_/g, " ");
+  const formattedTarget =
+    drillType === "CHORD_CHROMAGRAM"
+      ? targetKey.split("-").join(", ")
+      : drillType === "FRETBOARD_SPRINT"
+        ? targetKey
+            .toLowerCase()
+            .replace(/_/g, " ")
+            .replace(/\b\w/g, (c) => c.toUpperCase())
+        : targetKey.replace(/-/g, " ↔ ");
+
+  const formattedScore =
+    drillType === "CHORD_CHROMAGRAM" ||
+    drillType === "RHYTHM_LOCK" ||
+    drillType === "SILENT_BARS" ||
+    drillType === "RHYTHM_PYRAMID"
+      ? `${score}%`
+      : drillType === "OMC" || drillType === "PERFECT_FAST"
+        ? `${score} / min`
+        : drillType === "FRETBOARD_SPRINT"
+          ? `${score} hits`
+          : `${score}`;
+
+  return { label, formattedTarget, formattedScore };
+}
+
 export default async function DashboardPage() {
-  const user = await getCurrentSessionUser();
+  const [user, allLessons, publicSongs] = await Promise.all([
+    getSessionAccount(),
+    getCachedAllLessons(),
+    getCachedPublicSongs(),
+  ]);
   if (!user) {
     redirect("/login");
   }
@@ -30,24 +64,17 @@ export default async function DashboardPage() {
     redirect("/onboarding");
   }
 
-  const activeInstrument = user.settings.activeInstrument;
-  const activeProfile =
-    user.instrumentProfiles.find((p) => p.instrument === activeInstrument) ??
-    user.instrumentProfiles[0];
-
-  const tuning = activeProfile
-    ? getTuningById(activeProfile.activeTuningId)
-    : undefined;
-
-  const targetLevel = activeProfile?.level ?? "BEGINNER";
-
-  const [allLessons, publicSongs, customSongs, recentDrills, completedLessonsCount, earScores] =
+  const [profiles, customSongs, recentDrills, progressCounts, earScores] =
     await Promise.all([
-      getCachedAllLessons(),
-      getCachedPublicSongs(),
+      prisma.instrumentProfile.findMany({
+        where: { userId: user.id },
+        include: {
+          knownChords: { select: { chordName: true } },
+          skillMasteries: true,
+        },
+      }),
       prisma.song.findMany({
         where: {
-          instrument: activeInstrument,
           isPublic: false,
           createdByUserId: user.id,
         },
@@ -68,72 +95,145 @@ export default async function DashboardPage() {
         },
       }),
       prisma.drillRecord.findMany({
-        where: { userId: user.id, instrument: activeInstrument },
+        where: { userId: user.id },
         orderBy: { recordedAt: "desc" },
-        take: 5,
+        take: 15,
+        select: {
+          id: true,
+          instrument: true,
+          drillType: true,
+          targetKey: true,
+          score: true,
+        },
       }),
-      activeProfile
-        ? prisma.userLessonProgress.count({
-          where: { profileId: activeProfile.id, completed: true },
-        })
-        : Promise.resolve(0),
+      prisma.userLessonProgress.groupBy({
+        by: ["profileId"],
+        where: {
+          completed: true,
+          profile: { userId: user.id },
+        },
+        _count: { id: true },
+      }),
       prisma.earTrainingScore.findMany({
-        where: { userId: user.id, instrument: activeInstrument },
+        where: { userId: user.id },
         orderBy: { recordedAt: "desc" },
-        take: 10,
+        take: 20,
+        select: {
+          instrument: true,
+          correct: true,
+          total: true,
+        },
       }),
     ]);
 
-  const recommendedLessons = allLessons
-    .filter(
-      (l) => l.instrument === activeInstrument && l.level === targetLevel
-    )
-    .sort((a, b) => a.moduleNumber - b.moduleNumber || a.lessonOrder - b.lessonOrder)
-    .slice(0, 3);
-
-  const songs = [
-    ...customSongs,
-    ...publicSongs.filter((s) => s.instrument === activeInstrument),
-  ];
-  const knownChordNames = activeProfile?.knownChords.map((c) => c.chordName) ?? [];
-  const { playable: playableSongs } = filterPlayableSongs(songs, knownChordNames);
-  const earAccuracy =
-    earScores.length > 0
-      ? Math.round(
-        (earScores.reduce((acc, s) => acc + s.correct, 0) /
-          Math.max(1, earScores.reduce((acc, s) => acc + s.total, 0))) *
-        100
-      )
-      : null;
-
-  const dailyRoutine = generateDailyRoutine({
-    instrument: activeInstrument,
-    level: activeProfile?.level ?? "BEGINNER",
-    knownChords: activeProfile?.knownChords.map((c) => c.chordName) ?? [],
-    skillMasteries: activeProfile?.skillMasteries ?? [],
-    songs,
-    durationMinutes:
-      user.settings.dailyGoalMinutes === 10 ||
-        user.settings.dailyGoalMinutes === 20 ||
-        user.settings.dailyGoalMinutes === 30
-        ? user.settings.dailyGoalMinutes
-        : 15,
-  });
-
-  const topMasteries = [...(activeProfile?.skillMasteries ?? [])].sort(
-    (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()
+  const progressCountByProfile = new Map(
+    progressCounts.map((row) => [row.profileId, row._count.id])
   );
+  const dailyGoalMinutes = user.settings.dailyGoalMinutes;
+  const routineDuration =
+    dailyGoalMinutes === 10 || dailyGoalMinutes === 20 || dailyGoalMinutes === 30
+      ? dailyGoalMinutes
+      : 15;
 
-  const isZenMode = Boolean(user.settings.zenMode);
-  const withinWeek1 =
-    Date.now() - user.createdAt.getTime() <= 7 * 86_400_000;
-  const showWeek1Card =
-    (activeProfile?.level ?? "BEGINNER") === "BEGINNER" &&
-    !user.settings.week1GuideDismissed &&
-    withinWeek1;
+  const buildView = (
+    instrument: "GUITAR" | "UKULELE"
+  ): DashboardInstrumentView => {
+    const profile = profiles.find((p) => p.instrument === instrument);
+    const tuning = profile ? getTuningById(profile.activeTuningId) : undefined;
+    const targetLevel = profile?.level ?? "BEGINNER";
+
+    const recommendedLessons = allLessons
+      .filter((l) => l.instrument === instrument && l.level === targetLevel)
+      .sort(
+        (a, b) => a.moduleNumber - b.moduleNumber || a.lessonOrder - b.lessonOrder
+      )
+      .slice(0, 3)
+      .map((l) => ({
+        id: l.id,
+        moduleNumber: l.moduleNumber,
+        estimatedMinutes: l.estimatedMinutes,
+        title: l.title,
+        teachesChords: l.teachesChords,
+      }));
+
+    const songs = [
+      ...customSongs.filter((s) => s.instrument === instrument),
+      ...publicSongs.filter((s) => s.instrument === instrument),
+    ];
+    const knownChordNames = profile?.knownChords.map((c) => c.chordName) ?? [];
+    const { playable: playableSongs } = filterPlayableSongs(songs, knownChordNames);
+
+    const instEarScores = earScores
+      .filter((s) => s.instrument === instrument)
+      .slice(0, 10);
+    const earAccuracy =
+      instEarScores.length > 0
+        ? Math.round(
+            (instEarScores.reduce((acc, s) => acc + s.correct, 0) /
+              Math.max(
+                1,
+                instEarScores.reduce((acc, s) => acc + s.total, 0)
+              )) *
+              100
+          )
+        : null;
+
+    const routine = generateDailyRoutine({
+      instrument,
+      level: targetLevel,
+      knownChords: knownChordNames,
+      skillMasteries: profile?.skillMasteries ?? [],
+      songs,
+      durationMinutes: routineDuration,
+    });
+
+    const topMasteries = [...(profile?.skillMasteries ?? [])]
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      .slice(0, 4)
+      .map((s) => ({
+        id: s.id,
+        displayName: s.displayName,
+        bestMetric: s.bestMetric,
+        masteryScore: s.masteryScore,
+      }));
+
+    const instDrills = recentDrills
+      .filter((d) => d.instrument === instrument)
+      .slice(0, 3)
+      .map((d) => ({
+        id: d.id,
+        ...formatDrillEntry(d.drillType, d.targetKey, d.score),
+      }));
+
+    return {
+      instrument,
+      levelLabel: targetLevel.toLowerCase(),
+      tuningShortName: tuning?.shortName ?? "",
+      dailyRoutine: {
+        totalMinutes: routine.totalMinutes,
+        focusSummary: routine.focusSummary,
+        blocks: routine.blocks.map((b) => ({
+          id: b.id,
+          durationSeconds: b.durationSeconds,
+          title: b.title,
+        })),
+      },
+      knownChordCount: knownChordNames.length,
+      completedLessonsCount: profile
+        ? (progressCountByProfile.get(profile.id) ?? 0)
+        : 0,
+      earAccuracy,
+      playableSongsCount: playableSongs.length,
+      topMasteries,
+      recentDrills: instDrills,
+      recommendedLessons,
+    };
+  };
+
+  const withinWeek1 = Date.now() - user.createdAt.getTime() <= 7 * 86_400_000;
 
   return (
-    <AppShell
+    <DashboardClient
       userName={user.name}
       userEmail={user.email}
       initialSettings={{
@@ -142,281 +242,17 @@ export default async function DashboardPage() {
         theme: user.settings.theme === "light" ? "light" : "dark",
         noMicMode: user.settings.noMicMode,
         audioLatencyOffsetMs: user.settings.audioLatencyOffsetMs,
-        zenMode: isZenMode,
+        zenMode: Boolean(user.settings.zenMode),
       }}
-    >
-      <div className="space-y-6">
-        {/* Welcome & Streak Header */}
-        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              Welcome back{user.name ? `, ${user.name}` : ""}
-            </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              {activeInstrument === "GUITAR" ? "Guitar" : "Ukulele"} ·{" "}
-              <span className="capitalize">
-                {(activeProfile?.level ?? "BEGINNER").toLowerCase()}
-              </span>{" "}
-              {tuning ? `· ${tuning.shortName}` : ""}
-            </p>
-          </div>
-          {!isZenMode ? (
-            <div
-              data-testid="dashboard-streak-badges"
-              className="flex flex-wrap items-center gap-2.5"
-            >
-              <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900">
-                <Flame className="h-5 w-5 text-brand-500" />
-                <div>
-                  <div className="text-sm font-bold">
-                    {user.settings.currentStreakDays} day streak
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Goal: {user.settings.dailyGoalMinutes} min / day
-                  </div>
-                </div>
-              </div>
-              <div className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 text-xs font-semibold">
-                <Shield className="h-4 w-4 text-sky-400" />
-                <span>{user.settings.streakFreezeAvailable} Rest Shield</span>
-              </div>
-            </div>
-          ) : (
-            <div
-              data-testid="dashboard-zen-badge"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-xs font-semibold text-emerald-300"
-            >
-              Zen Mode Active · {user.settings.dailyGoalMinutes} min calm focus
-            </div>
-          )}
-        </section>
-
-        {showWeek1Card && <Week1SurvivalCard instrument={activeInstrument} />}
-
-        {/* Today's Guided Practice Card */}
-        <section className="rounded-2xl border border-brand-500/30 bg-gradient-to-br from-brand-500/10 to-transparent p-5 sm:p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <span className="text-xs font-semibold uppercase tracking-wider text-brand-400">
-                Daily Practice Assistant
-              </span>
-              <h2 className="text-xl font-bold mt-0.5">
-                Today&apos;s Practice ({dailyRoutine.totalMinutes} min)
-              </h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                {dailyRoutine.focusSummary}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Link
-                href="/practice"
-                className="min-h-[44px] px-5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold flex items-center gap-2"
-              >
-                <span>Start Routine</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                href="/practice?tab=omc"
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-surface-800 text-sm font-semibold flex items-center"
-              >
-                Quick OMC
-              </Link>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {dailyRoutine.blocks.map((block, idx) => (
-              <div
-                key={block.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-surface-900/90 p-3.5 space-y-1"
-              >
-                <div className="text-xs font-semibold text-brand-400">
-                  {idx + 1}. {Math.round(block.durationSeconds / 60)} min
-                </div>
-                <div className="text-sm font-semibold">{block.title}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Quick Actions Grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[
-            {
-              href: "/tuner",
-              title: "Tune Up",
-              subtitle: tuning ? tuning.shortName : "Standard",
-              icon: Mic,
-            },
-            {
-              href: "/practice",
-              title: "Practice Drills",
-              subtitle: "OMC & Chord Perfect",
-              icon: Flame,
-            },
-            {
-              href: "/chords",
-              title: "Chord Library",
-              subtitle: `${knownChordNames.length} known chords`,
-              icon: Sliders,
-            },
-            {
-              href: "/fretboard",
-              title: "Scale Fretboard",
-              subtitle: "15-fret interactive",
-              icon: Compass,
-            },
-            {
-              href: "/learn",
-              title: "Lessons",
-              subtitle: `${completedLessonsCount} completed`,
-              icon: BookOpen,
-            },
-            {
-              href: "/ear-training",
-              title: "Ear Training",
-              subtitle: earAccuracy !== null ? `${earAccuracy}% accuracy` : "Intervals & Chords",
-              icon: Ear,
-            },
-          ].map(({ href, title, subtitle, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className="group rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-4 flex items-center justify-between hover:border-brand-500/60 transition-colors min-h-[80px]"
-            >
-              <div className="flex items-center gap-3">
-                <span className="h-10 w-10 rounded-xl bg-brand-500/15 text-brand-500 flex items-center justify-center shrink-0">
-                  <Icon className="h-5 w-5" />
-                </span>
-                <div>
-                  <div className="font-semibold text-sm">{title}</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {subtitle}
-                  </div>
-                </div>
-              </div>
-              <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-brand-400 transition-colors" />
-            </Link>
-          ))}
-        </section>
-
-        {/* Skill Mastery & Drill Stats */}
-        <section
-          data-testid="dashboard-mastery"
-          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold flex items-center gap-2">
-              <Award className="h-5 w-5 text-amber-400" />
-              <span>Skill Mastery &amp; Recent Drills</span>
-            </h2>
-            <div className="flex items-center gap-3 text-xs">
-              <span className="text-slate-400">
-                {playableSongs.length} playable songs
-              </span>
-              <Link
-                href="/songs"
-                className="min-h-[44px] min-w-[44px] px-2 font-semibold text-brand-400 hover:underline flex items-center justify-center gap-1"
-              >
-                <Music className="h-3.5 w-3.5" />
-                <span>Songs</span>
-              </Link>
-            </div>
-          </div>
-
-          {topMasteries.length === 0 && recentDrills.length === 0 ? (
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Complete your first One-Minute Changes drill to start tracking micro-progress!
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {topMasteries.slice(0, 4).map((skill) => (
-                <div
-                  key={skill.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/60 p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between text-sm font-semibold">
-                    <span>{skill.displayName}</span>
-                    <span className="text-brand-400">
-                      {skill.bestMetric ?? 0} / min ({skill.masteryScore}%)
-                    </span>
-                  </div>
-                  <div className="h-2 rounded-full bg-slate-200 dark:bg-surface-700 overflow-hidden">
-                    <div
-                      className="h-full bg-brand-500"
-                      style={{ width: `${skill.masteryScore}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-
-              {recentDrills.length > 0 && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/60 p-4 space-y-2">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Recent Drill Scores
-                  </div>
-                  <ul className="space-y-1.5 text-sm">
-                    {recentDrills.slice(0, 3).map((d) => (
-                      <li
-                        key={d.id}
-                        className="flex items-center justify-between"
-                      >
-                        <span>
-                          {d.drillType} · {d.targetKey.replace("-", " ↔ ")}
-                        </span>
-                        <span className="font-bold text-emerald-400">
-                          {d.score}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* Recommended Next Lessons */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold">Recommended Lessons</h2>
-            <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-brand-500/15 text-brand-500 capitalize">
-              {(activeProfile?.level ?? "BEGINNER").toLowerCase()} Track
-            </span>
-          </div>
-
-          {recommendedLessons.length === 0 ? (
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Run <code className="text-brand-400">npm run db:seed</code> to load the 3-tier Guitar &amp; Ukulele curriculum.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {recommendedLessons.map((lesson) => (
-                <Link
-                  key={lesson.id}
-                  href={`/learn/${activeInstrument.toLowerCase()}/${lesson.id}`}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/60 hover:border-brand-500/60 p-4 space-y-2 transition-colors"
-                >
-                  <div className="text-xs font-medium text-brand-500">
-                    Module {lesson.moduleNumber} · {lesson.estimatedMinutes} min
-                  </div>
-                  <h3 className="font-semibold text-sm">{lesson.title}</h3>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {lesson.teachesChords.map((chord) => (
-                      <span
-                        key={chord}
-                        className="px-2 py-0.5 rounded-md bg-slate-200 dark:bg-surface-700 text-xs font-mono"
-                      >
-                        {chord}
-                      </span>
-                    ))}
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-    </AppShell>
+      currentStreakDays={user.settings.currentStreakDays}
+      dailyGoalMinutes={user.settings.dailyGoalMinutes}
+      streakFreezeAvailable={user.settings.streakFreezeAvailable}
+      withinWeek1={withinWeek1}
+      week1GuideDismissed={user.settings.week1GuideDismissed}
+      viewsByInstrument={{
+        GUITAR: buildView("GUITAR"),
+        UKULELE: buildView("UKULELE"),
+      }}
+    />
   );
 }

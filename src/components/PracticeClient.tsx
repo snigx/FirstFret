@@ -243,6 +243,7 @@ export function PracticeClient({
   const [cpPlaying, setCpPlaying] = useState(false);
   const [cpCleanStrings, setCpCleanStrings] = useState<number[]>([]);
   const [cpMicActive, setCpMicActive] = useState(false);
+  const [cpMicError, setCpMicError] = useState<string | null>(null);
   const cpWorkletRef = useRef<AudioWorkletNode | null>(null);
   const cpStreamRef = useRef<MediaStream | null>(null);
   const cpCtxRef = useRef<AudioContext | null>(null);
@@ -621,11 +622,19 @@ export function PracticeClient({
   }, [cpPlaying, cpStringIdx, cpSoundSpecs, instrument]);
 
   async function toggleChordPerfectMic() {
+    setCpMicError(null);
     if (cpMicActive) {
       stopCpMic();
       return;
     }
-    if (noMicMode || !navigator.mediaDevices?.getUserMedia) return;
+    if (noMicMode) {
+      setCpMicError("No-Mic Mode is active in Settings. Turn it off to verify strings with your microphone.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCpMicError("Microphone capture is unavailable in this browser. Tap each string on the right to compare by ear.");
+      return;
+    }
 
     const seq = ++cpMicSeqRef.current;
     const isStale = () => !isMountedRef.current || cpMicSeqRef.current !== seq;
@@ -700,6 +709,7 @@ export function PracticeClient({
       }
       if (!isStale()) {
         stopCpMic();
+        setCpMicError("Microphone access was denied or no input device was found. Allow mic access in browser settings or tap strings to compare by ear.");
       }
     }
   }
@@ -842,7 +852,7 @@ export function PracticeClient({
         {!zenMode && (
           <div data-testid="practice-streak-badges" className="flex items-center gap-2">
             <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 text-xs font-semibold">
-              <Flame className="h-4 w-4 text-brand-500" />
+              <Flame className="h-4 w-4 text-brand-700 dark:text-brand-400" />
               <span>{streak.currentStreakDays}d streak</span>
             </div>
             <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 text-xs font-semibold">
@@ -922,7 +932,7 @@ export function PracticeClient({
                   onClick={() => setDurationMinutes(mins)}
                   className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold ${
                     durationMinutes === mins
-                      ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                      ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                       : "border-slate-300 dark:border-slate-700"
                   }`}
                 >
@@ -1186,7 +1196,7 @@ export function PracticeClient({
                       }}
                       className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold ${
                         selected
-                          ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                          ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                           : "border-slate-300 dark:border-slate-700"
                       }`}
                     >
@@ -1234,9 +1244,11 @@ export function PracticeClient({
                   Perfect Fast paces chord changes on Beat 1 of every bar at{" "}
                   <strong>{perfectFastBpm} BPM</strong>.
                 </span>
-                <label className="flex items-center gap-2 font-semibold text-white">
+                <label htmlFor="practice-perfect-fast-bpm" className="flex items-center gap-2 font-semibold text-white">
                   <span>{perfectFastBpm} BPM</span>
                   <input
+                    id="practice-perfect-fast-bpm"
+                    name="perfectFastBpm"
                     type="range"
                     aria-label="Perfect Fast BPM"
                     min={40}
@@ -1256,6 +1268,8 @@ export function PracticeClient({
               {omcChords.map((c, idx) => (
                 <select
                   key={`${idx}-${c}`}
+                  id={`practice-omc-chord-${idx}`}
+                  name={`practiceOmcChord_${idx}`}
                   aria-label={`Chord ${idx + 1}`}
                   value={c}
                   onChange={(e) => {
@@ -1317,7 +1331,7 @@ export function PracticeClient({
                   data-testid="omc-timer"
                   className="text-4xl font-extrabold tabular-nums"
                 >
-                  0:{String(omcSecondsLeft).padStart(2, "0")}
+                  {Math.floor(Math.max(0, Math.floor(omcSecondsLeft)) / 60)}:{String(Math.max(0, Math.floor(omcSecondsLeft)) % 60).padStart(2, "0")}
                 </div>
               </div>
 
@@ -1327,7 +1341,7 @@ export function PracticeClient({
                 </div>
                 <div
                   data-testid="omc-score"
-                  className="text-4xl font-extrabold text-brand-500 tabular-nums"
+                  className="text-4xl font-extrabold text-brand-700 dark:text-brand-400 tabular-nums"
                 >
                   {omcCount}
                 </div>
@@ -1421,6 +1435,8 @@ export function PracticeClient({
                 </p>
               </div>
               <select
+                id="practice-cp-chord"
+                name="practiceCpChord"
                 aria-label="Chord Perfect Chord"
                 value={cpChord}
                 onChange={(e) => {
@@ -1467,6 +1483,15 @@ export function PracticeClient({
                 </button>
               )}
             </div>
+            {cpMicError && (
+              <div
+                role="alert"
+                data-testid="cp-mic-error"
+                className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300"
+              >
+                {cpMicError}
+              </div>
+            )}
           </div>
 
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 space-y-3">
@@ -1521,7 +1546,7 @@ export function PracticeClient({
                   }}
                   className={`min-h-[44px] px-4 rounded-xl border text-xs font-semibold capitalize ${
                     srMode === m
-                      ? "border-brand-500 bg-brand-500/15 text-brand-500"
+                      ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                       : "border-slate-300 dark:border-slate-700"
                   }`}
                 >
@@ -1532,6 +1557,8 @@ export function PracticeClient({
               {srMode === "scale" && (
                 <>
                   <select
+                    id="practice-sr-root"
+                    name="practiceSrRoot"
                     aria-label="Scale Runner Root"
                     value={srRoot}
                     onChange={(e) => setSrRoot(e.target.value)}
@@ -1544,6 +1571,8 @@ export function PracticeClient({
                     ))}
                   </select>
                   <select
+                    id="practice-sr-scale"
+                    name="practiceSrScale"
                     aria-label="Scale Runner Type"
                     value={srScaleId}
                     onChange={(e) => setSrScaleId(e.target.value as ScaleId)}
@@ -1560,9 +1589,11 @@ export function PracticeClient({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <label className="text-xs font-semibold">
+              <label htmlFor="practice-sr-bpm" className="text-xs font-semibold">
                 {srBpm} BPM
                 <input
+                  id="practice-sr-bpm"
+                  name="practiceSrBpm"
                   type="range"
                   min={50}
                   max={160}
