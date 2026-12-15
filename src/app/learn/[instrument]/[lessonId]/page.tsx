@@ -14,17 +14,23 @@ export default async function LessonDetailPage({
 }: {
   params: Promise<{ instrument: string; lessonId: string }>;
 }) {
-  const user = await getSessionWithProfiles();
+  const { instrument, lessonId } = await params;
+  const normalizedInst = instrument.toLowerCase();
+  if (normalizedInst !== "guitar" && normalizedInst !== "ukulele") {
+    notFound();
+  }
+
+  const [user, lesson] = await Promise.all([
+    getSessionWithProfiles(),
+    getCachedLessonById(lessonId),
+  ]);
   if (!user) {
     redirect("/login");
   }
   if (!user.settings?.onboardingCompleted) {
     redirect("/onboarding");
   }
-
-  const { lessonId } = await params;
-  const lesson = await getCachedLessonById(lessonId);
-  if (!lesson) {
+  if (!lesson || lesson.instrument.toLowerCase() !== normalizedInst) {
     notFound();
   }
 
@@ -33,10 +39,10 @@ export default async function LessonDetailPage({
   );
   const progress = profile
     ? await prisma.userLessonProgress.findUnique({
-        where: {
-          profileId_lessonId: { profileId: profile.id, lessonId: lesson.id },
-        },
-      })
+      where: {
+        profileId_lessonId: { profileId: profile.id, lessonId: lesson.id },
+      },
+    })
     : null;
 
   const tuningId =

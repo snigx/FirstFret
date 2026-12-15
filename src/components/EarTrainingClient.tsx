@@ -69,6 +69,7 @@ export function EarTrainingClient({
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [roundFinished, setRoundFinished] = useState(false);
   const [scores, setScores] = useState<EarScoreHistoryItem[]>(initialScores);
+  const [scoreError, setScoreError] = useState<string | null>(null);
 
   const activeLevel =
     initialLevelsByInstrument?.[instrument] ?? initialLevel;
@@ -109,6 +110,7 @@ export function EarTrainingClient({
       setCorrectCount(0);
       setSelectedAnswer(null);
       setRoundFinished(false);
+      setScoreError(null);
       setChordQ(generateChordQualityChallenge());
       setIntervalQ(generateIntervalChallenge(activeLevel, instrument));
       setTuneQ(generateTuneByEarChallenge(activePreset.strings));
@@ -190,6 +192,7 @@ export function EarTrainingClient({
   async function handleAnswer(choice: string) {
     if (selectedAnswer !== null) return;
     setSelectedAnswer(choice);
+    setScoreError(null);
 
     const expected =
       drillType === "CHORD_QUALITY"
@@ -204,21 +207,30 @@ export function EarTrainingClient({
 
     if (questionNum >= ROUND_SIZE) {
       setRoundFinished(true);
-      const res = await fetch("/api/ear-training/scores", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          instrument,
-          drillType,
-          correct: nextCorrect,
-          total: ROUND_SIZE,
-        }),
-      }).catch(() => null);
-      if (res?.ok) {
-        const data = await res.json();
-        if (data.record) {
-          setScores((prev) => [data.record, ...prev]);
+      try {
+        const res = await fetch("/api/ear-training/scores", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            instrument,
+            drillType,
+            correct: nextCorrect,
+            total: ROUND_SIZE,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json().catch(() => null)) as {
+            record?: EarScoreHistoryItem;
+          } | null;
+          if (data?.record) {
+            setScores((prev) => [data.record!, ...prev]);
+          }
+        } else {
+          const err = (await res.json().catch(() => null)) as { error?: string } | null;
+          setScoreError(err?.error ?? "Unable to save ear-training score.");
         }
+      } catch {
+        setScoreError("Network error while saving ear-training score.");
       }
     }
   }
@@ -282,11 +294,11 @@ export function EarTrainingClient({
 
       {/* Quiz Card */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 space-y-5">
-        <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+        <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-400">
           <span>
             Question {questionNum} of {ROUND_SIZE}
           </span>
-          <span className="text-emerald-400">
+          <span className="text-emerald-700 dark:text-emerald-400">
             Score: {correctCount}/{ROUND_SIZE}
           </span>
         </div>
@@ -319,9 +331,9 @@ export function EarTrainingClient({
               "border-slate-300 dark:border-slate-700 hover:border-brand-500";
             if (selectedAnswer !== null) {
               if (isCorrectChoice) {
-                cls = "border-emerald-500 bg-emerald-500/15 text-emerald-300";
+                cls = "border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300";
               } else if (isChosen) {
-                cls = "border-red-500 bg-red-500/15 text-red-300";
+                cls = "border-red-500 bg-red-500/15 text-red-700 dark:text-red-300";
               }
             }
 
@@ -334,10 +346,10 @@ export function EarTrainingClient({
                 className={`min-h-[48px] px-3 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${cls}`}
               >
                 {selectedAnswer !== null && isCorrectChoice && (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 )}
                 {selectedAnswer !== null && isChosen && !isCorrectChoice && (
-                  <XCircle className="h-4 w-4 text-red-400 shrink-0" />
+                  <XCircle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
                 )}
                 <span>{choice}</span>
               </button>
@@ -352,16 +364,25 @@ export function EarTrainingClient({
               setQuestionNum((q) => q + 1);
               loadNextQuestion();
             }}
-            className="min-h-[44px] px-5 rounded-xl bg-surface-800 border border-slate-700 text-sm font-semibold flex items-center gap-2"
+            className="min-h-[44px] px-5 rounded-xl bg-slate-100 dark:bg-surface-800 border border-slate-300 dark:border-slate-700 text-sm font-semibold flex items-center gap-2"
           >
             <Play className="h-4 w-4" />
             <span>Next Question</span>
           </button>
         )}
 
+        {scoreError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-700 dark:text-red-300"
+          >
+            {scoreError}
+          </div>
+        )}
+
         {roundFinished && (
           <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-sm font-semibold text-emerald-300">
+            <div className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
               Round complete! You scored {correctCount} / {ROUND_SIZE} (
               {Math.round((correctCount / ROUND_SIZE) * 100)}%).
             </div>
@@ -390,7 +411,7 @@ export function EarTrainingClient({
                 <span className="font-semibold">
                   {s.drillType.replace(/_/g, " ")}
                 </span>
-                <span className="text-emerald-400 font-bold">
+                <span className="text-emerald-700 dark:text-emerald-400 font-bold">
                   {s.correct}/{s.total} (
                   {Math.round((s.correct / s.total) * 100)}%)
                 </span>

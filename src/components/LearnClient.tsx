@@ -125,7 +125,7 @@ export function LearnClient({
               <h2 className="text-base font-bold">
                 4-Week Guided Pathways ({instrument === "GUITAR" ? "CAGED, Triads & Blues" : "Low-G, Baritone & Triads"})
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Curated intermediate pathways linking Fretboard maps, Jam Tracks, and Riff Repeater.
               </p>
             </div>
@@ -154,14 +154,14 @@ export function LearnClient({
                 className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/60 hover:border-brand-500/60 p-3.5 flex items-center justify-between gap-2 min-h-[56px]"
               >
                 <div className="min-w-0">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-brand-400">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400">
                     {lesson.level.toLowerCase()} · {lesson.moduleTitle}
                   </div>
                   <div className="text-sm font-semibold truncate">
                     {lesson.title}
                   </div>
                 </div>
-                <ArrowRight className="h-4 w-4 text-slate-400 shrink-0" />
+                <ArrowRight className="h-4 w-4 text-slate-500 dark:text-slate-400 shrink-0" />
               </Link>
             ))}
           </div>
@@ -172,11 +172,11 @@ export function LearnClient({
       {recommendedNext && (
         <div className="rounded-2xl border border-brand-500/30 bg-gradient-to-br from-brand-500/10 to-transparent p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-brand-400">
+            <span className="text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-400">
               Recommended Next Lesson
             </span>
             <h2 className="text-lg font-bold">{recommendedNext.title}</h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Module {recommendedNext.moduleNumber}: {recommendedNext.moduleTitle} ·{" "}
               {recommendedNext.estimatedMinutes} min
             </p>
@@ -202,7 +202,7 @@ export function LearnClient({
               <h2 className="text-lg font-bold">
                 Module {mod.moduleNumber}: {mod.moduleTitle}
               </h2>
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-slate-600 dark:text-slate-400">
                 {mod.lessons.filter((l) => l.completed).length}/{mod.lessons.length} done
               </span>
             </div>
@@ -215,20 +215,20 @@ export function LearnClient({
                   className="group rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/60 hover:border-brand-500/60 p-4 flex items-center justify-between gap-3 transition-colors min-h-[76px]"
                 >
                   <div className="space-y-1.5 min-w-0">
-                    <div className="flex items-center gap-2 text-xs text-slate-400">
-                      <BookOpen className="h-3.5 w-3.5 text-brand-400 shrink-0" />
+                    <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                      <BookOpen className="h-3.5 w-3.5 text-brand-700 dark:text-brand-400 shrink-0" />
                       <span className="flex items-center gap-1">
                         <Clock className="h-3 w-3" />
                         {lesson.estimatedMinutes}m
                       </span>
                       {lesson.completed && (
-                        <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Completed
                         </span>
                       )}
                     </div>
-                    <h3 className="font-semibold text-sm group-hover:text-brand-400 transition-colors">
+                    <h3 className="font-semibold text-sm group-hover:text-brand-700 dark:group-hover:text-brand-400 transition-colors">
                       {lesson.title}
                     </h3>
                     <div className="flex flex-wrap gap-1.5">
@@ -242,7 +242,7 @@ export function LearnClient({
                       ))}
                     </div>
                   </div>
-                  <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-brand-400 shrink-0" />
+                  <ArrowRight className="h-4 w-4 text-slate-500 dark:text-slate-400 group-hover:text-brand-700 dark:group-hover:text-brand-400 shrink-0" />
                 </Link>
               ))}
             </div>

@@ -173,6 +173,9 @@ export function FretboardClient({
   const currentQuestionRef = useRef(currentQuestion);
   currentQuestionRef.current = currentQuestion;
 
+  const [sprintSaveError, setSprintSaveError] = useState<string | null>(null);
+  const [sprintSaving, setSprintSaving] = useState(false);
+
   // Fetch saved best score for sprint category
   useEffect(() => {
     if (isGuest) return;
@@ -192,8 +195,19 @@ export function FretboardClient({
     };
   }, [isGuest, instrument, sprintCategory]);
 
+  useEffect(() => {
+    if (!showGuestModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowGuestModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showGuestModal]);
+
   const finishSprint = useCallback(
     async (scoreVal: number, attemptVal: number) => {
+      if (sprintDoneRef.current || sprintSaving) return;
+      sprintDoneRef.current = true;
       setSprintRunning(false);
       stopSprintMic();
       const accuracyPct =
@@ -206,6 +220,8 @@ export function FretboardClient({
         return;
       }
 
+      setSprintSaving(true);
+      setSprintSaveError(null);
       try {
         const res = await fetch("/api/drills/records", {
           method: "POST",
@@ -218,18 +234,27 @@ export function FretboardClient({
             accuracyPct,
           }),
         });
-        if (res.ok) {
-          const data = (await res.json()) as { personalBest: number };
-          setSprintBest(data.personalBest);
-          setSprintSavedMsg(
-            `Saved Sprint Score: ${scoreVal} hits (${accuracyPct}% accuracy) · Best: ${data.personalBest}`
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          setSprintSaveError(
+            errBody?.error ?? "Unable to save sprint score right now."
           );
+          return;
         }
+        const data = (await res.json()) as { personalBest: number };
+        setSprintBest(data.personalBest);
+        setSprintSavedMsg(
+          `Saved Sprint Score: ${scoreVal} hits (${accuracyPct}% accuracy) · Best: ${data.personalBest}`
+        );
       } catch {
-        // Ignore offline failure
+        setSprintSaveError("Network error while saving sprint score.");
+      } finally {
+        setSprintSaving(false);
       }
     },
-    [isGuest, instrument, sprintCategory, stopSprintMic]
+    [isGuest, instrument, sprintCategory, stopSprintMic, sprintSaving]
   );
 
   useEffect(() => {
@@ -244,7 +269,6 @@ export function FretboardClient({
       );
       setSprintSecondsLeft(remaining);
       if (remaining <= 0 && !sprintDoneRef.current) {
-        sprintDoneRef.current = true;
         clearInterval(id);
         void finishSprint(sprintScoreRef.current, sprintAttemptsRef.current);
       }
@@ -254,6 +278,7 @@ export function FretboardClient({
 
   function startSprint() {
     setSprintSavedMsg(null);
+    setSprintSaveError(null);
     setSprintFeedback(null);
     setSprintScore(0);
     sprintScoreRef.current = 0;
@@ -412,7 +437,7 @@ export function FretboardClient({
             ) : (
               <>
                 Sounding Key:{" "}
-                <strong className="text-brand-400">
+                <strong className="text-brand-700 dark:text-brand-400">
                   {matrix.soundingRoot}{" "}
                   {SCALE_DEFINITIONS.find((s) => s.id === scaleId)?.label}
                 </strong>{" "}
@@ -549,8 +574,9 @@ export function FretboardClient({
                 min={0}
                 max={9}
                 value={capo}
+                aria-label="Capo Fret"
                 onChange={(e) => setCapo(Number(e.target.value))}
-                className="w-full accent-brand-500"
+                className="w-full accent-brand-500 min-h-[44px]"
               />
             </div>
           </div>
@@ -580,9 +606,9 @@ export function FretboardClient({
             </div>
 
             {lastPlayed && (
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-slate-600 dark:text-slate-400">
                 Last tapped:{" "}
-                <strong className="text-white">{lastPlayed.fullNote}</strong> (
+                <strong className="text-slate-900 dark:text-white">{lastPlayed.fullNote}</strong> (
                 {lastPlayed.frequencyHz.toFixed(1)} Hz)
               </div>
             )}
@@ -607,7 +633,7 @@ export function FretboardClient({
                   }}
                   className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold ${
                     sprintCategory === c.id
-                      ? "border-brand-500 bg-brand-500/15 text-brand-400"
+                      ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                       : "border-slate-300 dark:border-slate-700"
                   }`}
                 >
@@ -618,16 +644,16 @@ export function FretboardClient({
 
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span className="inline-flex items-center gap-1.5 font-extrabold tabular-nums">
-                <Timer className="h-4 w-4 text-brand-400" />
+                <Timer className="h-4 w-4 text-brand-700 dark:text-brand-400" />
                 <span data-testid="sprint-timer">
                   {Math.floor(Math.max(0, Math.floor(sprintSecondsLeft)) / 60)}:{String(Math.max(0, Math.floor(sprintSecondsLeft)) % 60).padStart(2, "0")}
                 </span>
               </span>
-              <span className="font-bold text-emerald-400">
+              <span className="font-bold text-emerald-700 dark:text-emerald-400">
                 Score: <span data-testid="sprint-score">{sprintScore}</span>
               </span>
               {sprintBest !== null && (
-                <span className="inline-flex items-center gap-1 text-xs text-amber-400">
+                <span className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
                   <Trophy className="h-3.5 w-3.5" />
                   Best: {sprintBest}
                 </span>
@@ -637,7 +663,7 @@ export function FretboardClient({
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
-              <div className="text-xs font-semibold uppercase tracking-wider text-brand-400">
+              <div className="text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-400">
                 {sprintRunning
                   ? `Prompt #${sprintQuestionIdx + 1}`
                   : "Touch Mode Ready (Frets 0–12)"}
@@ -649,7 +675,7 @@ export function FretboardClient({
               >
                 {currentQuestion.prompt}
               </div>
-              <div className="text-xs text-slate-400">{currentQuestion.helperText}</div>
+              <div className="text-xs text-slate-600 dark:text-slate-400">{currentQuestion.helperText}</div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -676,12 +702,13 @@ export function FretboardClient({
                 <button
                   type="button"
                   data-testid="sprint-save-btn"
+                  disabled={sprintSaving}
                   onClick={() =>
                     void finishSprint(sprintScoreRef.current, sprintAttemptsRef.current)
                   }
-                  className="min-h-[44px] px-4 rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 text-xs font-semibold"
+                  className="min-h-[44px] px-4 rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 text-xs font-semibold disabled:opacity-50"
                 >
-                  End &amp; Save
+                  {sprintSaving ? "Saving..." : "End & Save"}
                 </button>
               )}
 
@@ -691,8 +718,8 @@ export function FretboardClient({
                   onClick={() => void toggleSprintMic()}
                   className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
                     sprintMicActive
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
-                      : "border-slate-700"
+                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                      : "border-slate-300 dark:border-slate-700"
                   }`}
                 >
                   {sprintMicActive ? (
@@ -721,18 +748,27 @@ export function FretboardClient({
               data-testid="sprint-feedback"
               className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
                 sprintFeedback.ok
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                  : "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                  : "border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200"
               }`}
             >
               {sprintFeedback.message}
             </div>
           )}
 
+          {sprintSaveError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+            >
+              {sprintSaveError}
+            </div>
+          )}
+
           {sprintSavedMsg && (
             <div
               data-testid="sprint-saved-banner"
-              className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-300 font-semibold flex flex-wrap items-center justify-between gap-2"
+              className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-300 font-semibold flex flex-wrap items-center justify-between gap-2"
             >
               <span>{sprintSavedMsg}</span>
               {isGuest && (
@@ -765,12 +801,17 @@ export function FretboardClient({
       {showGuestModal && (
         <div
           role="dialog"
+          aria-modal="true"
           aria-label="Save Sprint Scores"
+          onClick={() => setShowGuestModal(false)}
           className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-surface-900 p-6 space-y-4">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-900 p-6 space-y-4"
+          >
             <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 text-brand-400 font-semibold">
+              <span className="flex items-center gap-2 text-brand-700 dark:text-brand-400 font-semibold">
                 <Sparkles className="h-5 w-5" />
                 Save Your Fretboard Scores
               </span>
@@ -778,12 +819,12 @@ export function FretboardClient({
                 type="button"
                 aria-label="Close modal"
                 onClick={() => setShowGuestModal(false)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-surface-800"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-surface-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-sm text-slate-300">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               Create a free account to save sprint high scores and track progress — 100% free forever.
             </p>
             <div className="flex gap-2.5">
@@ -795,7 +836,7 @@ export function FretboardClient({
               </Link>
               <Link
                 href="/login"
-                className="min-h-[44px] px-4 rounded-xl border border-slate-700 text-sm font-medium flex items-center justify-center"
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium flex items-center justify-center"
               >
                 Log In
               </Link>

@@ -1,4 +1,4 @@
-import { CacheStorage, DrumMachine, ElectricPiano, Smolken } from "smplr";
+import type { DrumMachine, ElectricPiano, Smolken } from "smplr";
 import { getPublicMediaUrl } from "@/lib/storage";
 import {
   generateCompingVoicing,
@@ -214,58 +214,79 @@ export class JamTrackEngine {
 
     if (!this.remoteLoadStarted && shouldLoadRemoteSoundfonts()) {
       this.remoteLoadStarted = true;
-      try {
-        const storage = CacheStorage("firstfret-jam-samples");
-        this.remoteSmolken = new Smolken(ctx, {
-          destination: this.bassBus,
-          storage,
-        });
-        void this.remoteSmolken.load
-          .then(() => {
-            this.remoteSmolkenReady = true;
-          })
-          .catch(() => {
-            this.remoteSmolkenReady = false;
-          });
+      void import("smplr")
+        .then(({ CacheStorage, DrumMachine, ElectricPiano, Smolken }) => {
+          if (
+            !this.ctx ||
+            this.ctx !== ctx ||
+            !this.drumsBus ||
+            !this.bassBus ||
+            !this.keysBus
+          ) {
+            return;
+          }
+          try {
+            const storage = CacheStorage("firstfret-jam-samples");
+            this.remoteSmolken = new Smolken(ctx, {
+              destination: this.bassBus,
+              storage,
+            });
+            void this.remoteSmolken.load
+              .then(() => {
+                if (this.ctx === ctx) this.remoteSmolkenReady = true;
+              })
+              .catch(() => {
+                this.remoteSmolkenReady = false;
+              });
 
-        this.remoteEp = new ElectricPiano(ctx, {
-          destination: this.keysBus,
-          instrument: "CP80",
-          storage,
-        });
-        void this.remoteEp.load
-          .then(() => {
-            this.remoteEpReady = true;
-          })
-          .catch(() => {
-            this.remoteEpReady = false;
-          });
+            this.remoteEp = new ElectricPiano(ctx, {
+              destination: this.keysBus,
+              instrument: "CP80",
+              storage,
+            });
+            void this.remoteEp.load
+              .then(() => {
+                if (this.ctx === ctx) this.remoteEpReady = true;
+              })
+              .catch(() => {
+                this.remoteEpReady = false;
+              });
 
-        this.remoteDrums = new DrumMachine(ctx, {
-          destination: this.drumsBus,
-          url: getPublicMediaUrl("audio-samples", "drum-machine-tr808.json"),
-          storage,
+            this.remoteDrums = new DrumMachine(ctx, {
+              destination: this.drumsBus,
+              url: getPublicMediaUrl("audio-samples", "drum-machine-tr808.json"),
+              storage,
+            });
+            void this.remoteDrums.load
+              .then(() => {
+                if (this.ctx === ctx) this.remoteDrumsReady = true;
+              })
+              .catch(() => {
+                this.remoteDrumsReady = false;
+              });
+          } catch {
+            this.remoteSmolken = null;
+            this.remoteEp = null;
+            this.remoteDrums = null;
+          }
+        })
+        .catch(() => {
+          this.remoteSmolken = null;
+          this.remoteEp = null;
+          this.remoteDrums = null;
         });
-        void this.remoteDrums.load
-          .then(() => {
-            this.remoteDrumsReady = true;
-          })
-          .catch(() => {
-            this.remoteDrumsReady = false;
-          });
-      } catch {
-        this.remoteSmolken = null;
-        this.remoteEp = null;
-        this.remoteDrums = null;
-      }
     }
   }
 
+  private startSeq = 0;
+
   async start(onStateUpdate: (state: JamPlaybackState) => void): Promise<void> {
     this.stop();
+    const seq = ++this.startSeq;
     this.onStateUpdate = onStateUpdate;
 
     const ctx = await getAudioContext();
+    if (seq !== this.startSeq) return;
     this.ensureAudioGraph(ctx);
 
     this.running = true;
@@ -299,6 +320,7 @@ export class JamTrackEngine {
   }
 
   stop(): void {
+    this.startSeq += 1;
     this.running = false;
     if (this.timerId !== null) {
       window.clearInterval(this.timerId);

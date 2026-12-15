@@ -19,8 +19,8 @@ import {
 } from "@/core/dsp";
 import type { InstrumentKey } from "@/core/tunings/presets";
 import { MetronomeEngine } from "@/audio/metronome-engine";
+import { registerAudioStopper, stopOtherAudio } from "@/audio/audio-coordinator";
 import { useAppStore } from "@/store/useAppStore";
-import { useMetronomeStore } from "@/store/useMetronomeStore";
 
 type RhythmMode = "groove-lock" | "silent-bars" | "pyramid";
 
@@ -52,7 +52,9 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
   >("quarter");
 
   const [hits, setHits] = useState<RhythmHitLog[]>([]);
+  const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [rhythmError, setRhythmError] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
 
   // 4-Click Acoustic Loopback Calibration state
@@ -106,8 +108,16 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
 
   useEffect(() => {
     isMountedRef.current = true;
+    const unregister = registerAudioStopper("rhythm-trainer", () => {
+      engineRef.current?.stop();
+      if (isMountedRef.current) {
+        setRunning(false);
+        setIsSilentBar(false);
+      }
+    });
     return () => {
       isMountedRef.current = false;
+      unregister();
       cleanupCalibrationResources();
       engineRef.current?.destroy();
       engineRef.current = null;
@@ -244,7 +254,7 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
       return;
     }
 
-    useMetronomeStore.getState().stop();
+    stopOtherAudio("rhythm-trainer");
     if (!engineRef.current) {
       engineRef.current = new MetronomeEngine();
     }
@@ -314,7 +324,7 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
     calibrationOnsetsRef.current = [];
     setCalibrationHits([]);
     setCalibrating(true);
-    useMetronomeStore.getState().stop();
+    stopOtherAudio("rhythm-trainer");
 
     const AudioCtx =
       window.AudioContext ||
@@ -380,7 +390,10 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
   }
 
   async function saveRhythmSession() {
-    if (hits.length === 0) return;
+    if (hits.length === 0 || saving) return;
+    setSaving(true);
+    setSavedMsg(null);
+    setRhythmError(null);
     const onTimeCount = hits.filter((h) => h.classification === "on-time").length;
     const accuracyPct = Math.round((onTimeCount / hits.length) * 100);
     const drillType =
@@ -390,19 +403,28 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
           ? "RHYTHM_PYRAMID"
           : "RHYTHM_LOCK";
 
-    const res = await fetch("/api/drills/records", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        instrument,
-        drillType,
-        targetKey: `${instrument.toLowerCase()}-${mode}`,
-        score: accuracyPct,
-        bpm,
-        accuracyPct,
-      }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/drills/records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instrument,
+          drillType,
+          targetKey: `${instrument.toLowerCase()}-${mode}`,
+          score: accuracyPct,
+          bpm,
+          accuracyPct,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setRhythmError(
+          errBody?.error ?? "Unable to save rhythm accuracy right now."
+        );
+        return;
+      }
       setSavedMsg(`Saved ${accuracyPct}% on-time rhythm accuracy!`);
       void fetch("/api/srs/review", {
         method: "POST",
@@ -415,6 +437,10 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
           accuracyPct,
         }),
       }).catch(() => {});
+    } catch {
+      setRhythmError("Network error while saving rhythm session.");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -430,7 +456,7 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
             <h2 className="text-lg font-bold">
               Muted-String Rhythm &amp; Silent Bars Trainer
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Rest your fretting fingers lightly over all strings and lock strumming timing via FFT Spectral Flux onset detection or Touch Tap.
             </p>
           </div>
@@ -476,7 +502,7 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
               step={5}
               value={bpm}
               onChange={(e) => setBpm(Number(e.target.value))}
-              className="accent-brand-500"
+              className="accent-brand-500 min-h-[44px]"
             />
           </label>
 
@@ -500,8 +526,8 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
                 onClick={() => void startRhythmMic()}
                 className={`min-h-[44px] px-4 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
                   micActive
-                    ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
-                    : "border-slate-700"
+                    ? "border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                    : "border-slate-300 dark:border-slate-700"
                 }`}
               >
                 {micActive ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -522,11 +548,11 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
         )}
 
         {/* Visual Beat / Silent Bar Display */}
-        <div className="rounded-xl border border-slate-800 bg-surface-950/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-950/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           {isSilentBar ? (
             <div
               data-testid="silent-bar-hidden-cue"
-              className="text-sm font-bold text-amber-300 flex items-center gap-2"
+              className="text-sm font-bold text-amber-800 dark:text-amber-300 flex items-center gap-2"
             >
               <Activity className="h-4 w-4 animate-pulse" />
               <span>Silent Bar #{currentBar + 1} — Keep internal count!</span>
@@ -541,13 +567,13 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
                       ? b === 0
                         ? "bg-brand-500 text-white scale-110"
                         : "bg-emerald-500 text-slate-950 scale-105"
-                      : "bg-surface-800 text-slate-400"
+                      : "bg-slate-200 dark:bg-surface-800 text-slate-700 dark:text-slate-400"
                   }`}
                 >
                   {b + 1}
                 </div>
               ))}
-              <span className="ml-2 text-xs text-slate-400">
+              <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">
                 Bar {currentBar + 1}
                 {mode === "pyramid" ? ` · Stage: ${pyramidStage}` : ""}
               </span>
@@ -566,22 +592,22 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
             <button
               type="button"
               onClick={() => void saveRhythmSession()}
-              disabled={hits.length === 0}
-              className="min-h-[48px] px-4 rounded-xl border border-slate-700 disabled:opacity-50 text-xs font-semibold"
+              disabled={hits.length === 0 || saving}
+              className="min-h-[48px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 disabled:opacity-50 text-xs font-semibold"
             >
-              Save ({accuracyPct}%)
+              {saving ? "Saving..." : `Save (${accuracyPct}%)`}
             </button>
           </div>
         </div>
 
         {/* 4-Click Acoustic Loopback Calibration */}
-        <div className="rounded-xl border border-slate-800 bg-surface-950/40 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-950/40 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="space-y-0.5">
-            <div className="font-semibold text-white flex items-center gap-1.5">
-              <Volume2 className="h-4 w-4 text-brand-400" />
+            <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <Volume2 className="h-4 w-4 text-brand-700 dark:text-brand-400" />
               4-Click Acoustic Loopback Calibration (Offset: {audioLatencyOffsetMs} ms)
             </div>
-            <p className="text-slate-400">
+            <p className="text-slate-600 dark:text-slate-400">
               Clap, strum, or tap on all 4 clicks to auto-calibrate mic + speaker latency.
             </p>
           </div>
@@ -590,7 +616,7 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
             data-testid="loopback-calibrate-btn"
             disabled={calibrating}
             onClick={() => void run4ClickCalibration()}
-            className="min-h-[44px] px-4 rounded-xl border border-brand-500/40 bg-brand-500/15 text-brand-300 font-semibold"
+            className="min-h-[44px] px-4 rounded-xl border border-brand-500/40 bg-brand-500/15 text-brand-800 dark:text-brand-300 font-semibold"
           >
             {calibrating
               ? `Listening (${calibrationHits.length}/4)...`
@@ -598,8 +624,17 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
           </button>
         </div>
 
+        {rhythmError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-700 dark:text-red-300"
+          >
+            {rhythmError}
+          </div>
+        )}
+
         {savedMsg && (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs text-emerald-300 flex items-center gap-2">
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{savedMsg}</span>
           </div>
@@ -613,10 +648,10 @@ export function RhythmTrainerClient({ instrument }: RhythmTrainerClientProps) {
                 data-testid="rhythm-hit-badge"
                 className={`px-3 py-1 rounded-lg text-xs font-semibold border ${
                   h.classification === "on-time"
-                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
                     : h.classification === "early"
-                      ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
-                      : "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                      ? "border-sky-500/40 bg-sky-500/15 text-sky-800 dark:text-sky-300"
+                      : "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300"
                 }`}
               >
                 {h.classification === "on-time"

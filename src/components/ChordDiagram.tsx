@@ -89,29 +89,27 @@ export function ChordDiagram({
     ? voicing.frets.map((f) => (f < 0 ? "X" : String(f))).join(" ")
     : "";
 
-  if (renderFailed) {
-    return (
-      <div
-        data-testid={`chord-diagram-${voicing?.symbol ?? "unknown"}`}
-        data-strings={String(voicing?.frets?.length ?? 0)}
-        data-left-handed={isLeftHanded ? "true" : "false"}
-        className={`w-full max-w-[190px] mx-auto rounded-xl border border-slate-700 bg-surface-950/70 p-4 text-center space-y-1 ${className}`}
-      >
-        <div className="text-lg font-bold text-brand-400">
-          {voicing?.symbol ?? "Chord"}
-        </div>
-        <div className="text-xs font-mono text-slate-300">{fretsLabel}</div>
-      </div>
-    );
-  }
-
   return (
     <div
-      ref={containerRef}
-      data-testid={`chord-diagram-${voicing.symbol}`}
-      data-strings={String(voicing.frets.length)}
+      data-testid={`chord-diagram-${voicing?.symbol ?? "unknown"}`}
+      data-strings={String(voicing?.frets?.length ?? 0)}
       data-left-handed={isLeftHanded ? "true" : "false"}
-      className={`w-full max-w-[190px] mx-auto [&_svg]:w-full [&_svg]:h-auto ${className}`}
-    />
+      className={`w-full max-w-[190px] mx-auto ${className}`}
+    >
+      <div
+        ref={containerRef}
+        className={`w-full [&_svg]:w-full [&_svg]:h-auto ${renderFailed ? "hidden" : ""}`}
+      />
+      {renderFailed && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-surface-950/70 p-4 text-center space-y-1">
+          <div className="text-lg font-bold text-brand-700 dark:text-brand-400">
+            {voicing?.symbol ?? "Chord"}
+          </div>
+          <div className="text-xs font-mono text-slate-700 dark:text-slate-300">
+            {fretsLabel}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

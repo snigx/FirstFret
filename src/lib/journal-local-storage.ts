@@ -149,6 +149,58 @@ export async function createSignedJournalUpload(params: {
   };
 }
 
+export async function getVerifiedJournalObjectByteSize(
+  storagePath: string
+): Promise<number | null> {
+  const cleanPath = storagePath.replace(/^\/+/, "");
+  const client = getSupabaseAdmin();
+  if (client) {
+    const slashIdx = cleanPath.lastIndexOf("/");
+    const folder = slashIdx > 0 ? cleanPath.slice(0, slashIdx) : "";
+    const fileName = slashIdx >= 0 ? cleanPath.slice(slashIdx + 1) : cleanPath;
+    if (fileName) {
+      const { data, error } = await client.storage
+        .from("journal")
+        .list(folder, { limit: 10, search: fileName });
+      if (!error && Array.isArray(data)) {
+        const match = data.find((item) => item.name === fileName);
+        const size = (match?.metadata as { size?: unknown } | null)?.size;
+        if (typeof size === "number" && Number.isFinite(size)) {
+          return size;
+        }
+      }
+    }
+  }
+  return getStoredJournalFileByteSize(cleanPath);
+}
+
+export async function getJournalSignedPlaybackUrls(
+  entries: Array<{ id: string; storagePath: string }>
+): Promise<Map<string, string>> {
+  const urlMap = new Map<string, string>();
+  if (entries.length === 0) return urlMap;
+
+  const client = getSupabaseAdmin();
+  if (client) {
+    const cleanPaths = entries.map((e) => e.storagePath.replace(/^\/+/, ""));
+    const { data, error } = await client.storage
+      .from("journal")
+      .createSignedUrls(cleanPaths, 3600);
+    if (!error && Array.isArray(data)) {
+      entries.forEach((entry, idx) => {
+        const signed = data[idx]?.signedUrl;
+        urlMap.set(entry.id, signed || `/api/journal/file/${entry.id}`);
+      });
+      return urlMap;
+    }
+  }
+
+  for (const entry of entries) {
+    urlMap.set(entry.id, `/api/journal/file/${entry.id}`);
+  }
+  return urlMap;
+}
+
 export async function getJournalSignedPlaybackUrl(
   storagePath: string,
   entryId: string

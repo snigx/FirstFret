@@ -11,8 +11,8 @@ import {
 
 const signupSchema = z.object({
   name: z.string().trim().max(60).optional(),
-  email: z.string().min(1),
-  password: z.string().min(1),
+  email: z.string().min(1).max(254),
+  password: z.string().min(1).max(1000),
 });
 
 export async function POST(request: NextRequest) {

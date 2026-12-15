@@ -413,6 +413,14 @@
   var CHROMA_MAX_FREQ_HZ = 1200;
   var cachedFft = null;
   var cachedHann = null;
+  var cachedWindowed = null;
+  var cachedComplexOut = null;
+  var cachedMagnitudes = null;
+  var cachedPeakChroma = null;
+  var cachedBinChroma = null;
+  var cachedNormPeak = null;
+  var cachedNormBin = null;
+  var cachedCombined = null;
   function getFftResources() {
     if (!cachedFft) {
       cachedFft = new import_fft.default(CHROMA_FFT_SIZE);
@@ -423,26 +431,60 @@
         cachedHann[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / (CHROMA_FFT_SIZE - 1)));
       }
     }
+    if (!cachedWindowed) {
+      cachedWindowed = new Float32Array(CHROMA_FFT_SIZE);
+    }
+    if (!cachedComplexOut) {
+      cachedComplexOut = cachedFft.createComplexArray();
+    }
+    if (!cachedMagnitudes) {
+      cachedMagnitudes = new Float32Array(CHROMA_FFT_SIZE >> 1);
+    }
+    if (!cachedPeakChroma) cachedPeakChroma = new Float64Array(12);
+    if (!cachedBinChroma) cachedBinChroma = new Float64Array(12);
+    if (!cachedNormPeak) cachedNormPeak = new Float64Array(12);
+    if (!cachedNormBin) cachedNormBin = new Float64Array(12);
+    if (!cachedCombined) cachedCombined = new Float64Array(12);
     return {
       fft: cachedFft,
       hann: cachedHann,
-      windowed: new Float32Array(CHROMA_FFT_SIZE),
-      complexOut: cachedFft.createComplexArray()
+      windowed: cachedWindowed,
+      complexOut: cachedComplexOut,
+      magnitudes: cachedMagnitudes,
+      peakChroma: cachedPeakChroma,
+      binChroma: cachedBinChroma,
+      normPeak: cachedNormPeak,
+      normBin: cachedNormBin,
+      combined: cachedCombined
     };
   }
-  function l2NormalizeVector(vec) {
+  function l2NormalizeInto(src, dst) {
     let sumSq = 0;
-    for (let i = 0; i < vec.length; i++) {
-      sumSq += vec[i] * vec[i];
+    for (let i = 0; i < 12; i++) {
+      sumSq += src[i] * src[i];
     }
     const norm = Math.sqrt(sumSq);
     if (norm < 1e-9) {
-      return vec.map(() => 0);
+      dst.fill(0);
+      return;
     }
-    return vec.map((v) => v / norm);
+    for (let i = 0; i < 12; i++) {
+      dst[i] = src[i] / norm;
+    }
   }
   function computeChromagram(samples, sampleRate2 = 44100) {
-    const { fft, hann, windowed, complexOut } = getFftResources();
+    const {
+      fft,
+      hann,
+      windowed,
+      complexOut,
+      magnitudes,
+      peakChroma,
+      binChroma,
+      normPeak,
+      normBin,
+      combined
+    } = getFftResources();
     const len = Math.min(samples.length, CHROMA_FFT_SIZE);
     windowed.fill(0);
     for (let i = 0; i < len; i++) {
@@ -450,7 +492,7 @@
     }
     fft.realTransform(complexOut, windowed);
     const halfBins = CHROMA_FFT_SIZE >> 1;
-    const magnitudes = new Float32Array(halfBins);
+    magnitudes.fill(0);
     const minBin = Math.max(
       1,
       Math.floor(CHROMA_MIN_FREQ_HZ * CHROMA_FFT_SIZE / sampleRate2)
@@ -464,8 +506,8 @@
       const im = complexOut[2 * k + 1];
       magnitudes[k] = Math.hypot(re, im);
     }
-    const peakChroma = new Array(12).fill(0);
-    const binChroma = new Array(12).fill(0);
+    peakChroma.fill(0);
+    binChroma.fill(0);
     for (let k = minBin; k <= maxBin; k++) {
       const mag = magnitudes[k];
       if (mag <= 1e-6) continue;
@@ -491,13 +533,24 @@
         }
       }
     }
-    const normPeak = l2NormalizeVector(peakChroma);
-    const normBin = l2NormalizeVector(binChroma);
-    const combined = new Array(12);
+    l2NormalizeInto(peakChroma, normPeak);
+    l2NormalizeInto(binChroma, normBin);
+    let sumSq = 0;
     for (let i = 0; i < 12; i++) {
-      combined[i] = 0.85 * normPeak[i] + 0.15 * normBin[i];
+      const val = 0.85 * normPeak[i] + 0.15 * normBin[i];
+      combined[i] = val;
+      sumSq += val * val;
     }
-    return l2NormalizeVector(combined);
+    const norm = Math.sqrt(sumSq);
+    const out = new Array(12);
+    if (norm < 1e-9) {
+      out.fill(0);
+      return out;
+    }
+    for (let i = 0; i < 12; i++) {
+      out[i] = combined[i] / norm;
+    }
+    return out;
   }
 
   // node_modules/pitchy/index.js

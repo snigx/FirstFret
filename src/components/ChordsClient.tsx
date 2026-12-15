@@ -198,11 +198,21 @@ export function ChordsClient({
   );
   const [knownByInstrument, setKnownByInstrument] = useState(initialKnownChords);
   const [showSignupPrompt, setShowSignupPrompt] = useState(false);
+  const [chordError, setChordError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     setHydrated(true);
   }, []);
+
+  useEffect(() => {
+    if (!showSignupPrompt) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowSignupPrompt(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showSignupPrompt]);
 
   useEffect(() => {
     if (!isGuest && storeHydrated && storeInstrument !== instrument) {
@@ -290,11 +300,13 @@ export function ChordsClient({
       return;
     }
 
-    const exists = knownList.includes(symbol);
+    setChordError(null);
+    const prevList = knownByInstrument[instrument] ?? [];
+    const exists = prevList.includes(symbol);
     // Optimistic update
     const nextList = exists
-      ? knownList.filter((c) => c !== symbol)
-      : [...knownList, symbol];
+      ? prevList.filter((c) => c !== symbol)
+      : [...prevList, symbol];
     setKnownByInstrument((prev) => ({ ...prev, [instrument]: nextList }));
 
     try {
@@ -308,16 +320,18 @@ export function ChordsClient({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ chordName: symbol, instrument }),
           });
-      if (res.ok) {
-        const data = (await res.json()) as { knownChords: string[] };
-        setKnownByInstrument((prev) => ({
-          ...prev,
-          [instrument]: data.knownChords,
-        }));
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
       }
+      const data = (await res.json()) as { knownChords: string[] };
+      setKnownByInstrument((prev) => ({
+        ...prev,
+        [instrument]: data.knownChords,
+      }));
     } catch {
       // Revert on failure
-      setKnownByInstrument((prev) => ({ ...prev, [instrument]: knownList }));
+      setKnownByInstrument((prev) => ({ ...prev, [instrument]: prevList }));
+      setChordError(`Could not update known status for ${symbol}. Please try again.`);
     }
   }
 
@@ -416,7 +430,7 @@ export function ChordsClient({
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-slate-500 dark:text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               id="chord-search"
               name="chordSearch"
@@ -494,7 +508,7 @@ export function ChordsClient({
       {/* Anchor-Finger Chord Transition Visualizer (F9) */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
             Chord Transition &amp; Anchor-Finger Check
           </h2>
           <div className="flex flex-wrap items-center gap-2">
@@ -564,10 +578,10 @@ export function ChordsClient({
             {essentialCards.length > 0 && (
               <section className="space-y-3" data-testid="chord-essentials-section">
                 <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-full bg-brand-500/15 text-brand-400 text-xs font-bold uppercase tracking-wider">
+                  <span className="px-2.5 py-1 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-400 text-xs font-bold uppercase tracking-wider">
                     Beginner Essentials
                   </span>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-slate-600 dark:text-slate-400">
                     Start with these {essentialCards.length} most-played song chords
                   </span>
                 </div>
@@ -588,9 +602,17 @@ export function ChordsClient({
             {remainingCards.length > 0 && (
               <section className="space-y-3" data-testid="chord-library-section">
                 {essentialCards.length > 0 && (
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                     More Chords ({chords.length - essentialCards.length})
                   </h2>
+                )}
+                {chordError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+                  >
+                    {chordError}
+                  </div>
                 )}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {remainingCards.map((chord) => (
@@ -626,12 +648,17 @@ export function ChordsClient({
       {showSignupPrompt && (
         <div
           role="dialog"
+          aria-modal="true"
           aria-label="Create free account"
+          onClick={() => setShowSignupPrompt(false)}
           className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-surface-900 p-6 space-y-4">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-900 p-6 space-y-4"
+          >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 text-brand-400 font-semibold">
+              <div className="flex items-center gap-2 text-brand-700 dark:text-brand-400 font-semibold">
                 <Sparkles className="h-5 w-5" />
                 <span>Save Your Progress</span>
               </div>
@@ -639,12 +666,12 @@ export function ChordsClient({
                 type="button"
                 aria-label="Close modal"
                 onClick={() => setShowSignupPrompt(false)}
-                className="min-h-[44px] min-w-[44px] -mt-2 -mr-2 flex items-center justify-center rounded-xl hover:bg-surface-800"
+                className="min-h-[44px] min-w-[44px] -mt-2 -mr-2 flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-surface-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-sm text-slate-300">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               Create a free account to save your progress — 100% free forever.
             </p>
             <div className="flex gap-2.5">
@@ -656,7 +683,7 @@ export function ChordsClient({
               </Link>
               <Link
                 href="/login"
-                className="min-h-[44px] px-4 rounded-xl border border-slate-700 text-sm font-medium flex items-center justify-center"
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium flex items-center justify-center"
               >
                 Log In
               </Link>

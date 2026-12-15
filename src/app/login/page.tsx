@@ -23,9 +23,12 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Invalid email or password.");
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+        user?: { settings?: { onboardingCompleted?: boolean } };
+      } | null;
+      if (!res.ok || !data) {
+        setError(data?.error || "Invalid email or password.");
         setLoading(false);
         return;
       }

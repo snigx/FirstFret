@@ -110,7 +110,7 @@ export const FullNeckFretboard = React.memo(function FullNeckFretboard({
           height={svgHeight}
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           className="shrink-0 select-none"
-          role="img"
+          role={onFretClick ? "group" : "img"}
           aria-label={`15-fret ${matrix.instrument.toLowerCase()} fretboard`}
         >
           {/* Fretboard wood background */}
@@ -224,43 +224,67 @@ export const FullNeckFretboard = React.memo(function FullNeckFretboard({
                     <g
                       key={`cell-${cell.stringNumber}-${cell.fret}`}
                       data-testid={`fretboard-cell-${cell.stringNumber}-${cell.fret}`}
-                      onClick={() => onFretClick?.(cell)}
-                      style={{ cursor: "pointer" }}
                       opacity={opacity}
                     >
-                      <rect
-                        x={cx - colWidth / 2}
-                        y={y - rowHeight / 2}
-                        width={colWidth}
-                        height={rowHeight}
-                        fill="transparent"
-                      />
-                      <circle
-                        cx={cx}
-                        cy={y}
-                        r={
-                          isHighlighted || toneOverlay || (!hideLabels && cell.isInScale)
-                            ? 14
-                            : 11
+                      <g
+                        role={onFretClick ? "button" : undefined}
+                        tabIndex={onFretClick ? 0 : undefined}
+                        aria-label={`String ${cell.stringNumber} Fret ${cell.fret}${
+                          hideLabels
+                            ? ""
+                            : ` (${textValue ? `${textValue}, ` : ""}${cell.fullNote})`
+                        }`}
+                        onClick={() => onFretClick?.(cell)}
+                        onKeyDown={(e) => {
+                          if (!onFretClick) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onFretClick(cell);
+                          }
+                        }}
+                        className={
+                          onFretClick
+                            ? "focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                            : undefined
                         }
-                        fill={fill}
-                        stroke={
-                          isHighlighted || toneOverlay
-                            ? "#ffffff"
-                            : !hideLabels && cell.isRoot
-                              ? "#fed7aa"
-                              : "none"
-                        }
-                        strokeWidth={isHighlighted || toneOverlay ? 2.5 : 1.5}
-                      />
+                        style={{ cursor: onFretClick ? "pointer" : "default" }}
+                      >
+                        <rect
+                          x={cx - colWidth / 2}
+                          y={y - rowHeight / 2}
+                          width={colWidth}
+                          height={rowHeight}
+                          fill="transparent"
+                        />
+                        <circle
+                          cx={cx}
+                          cy={y}
+                          r={
+                            isHighlighted || toneOverlay || (!hideLabels && cell.isInScale)
+                              ? 14
+                              : 11
+                          }
+                          fill={fill}
+                          stroke={
+                            isHighlighted || toneOverlay
+                              ? "#ffffff"
+                              : !hideLabels && cell.isRoot
+                                ? "#fed7aa"
+                                : "none"
+                          }
+                          strokeWidth={isHighlighted || toneOverlay ? 2.5 : 1.5}
+                        />
+                      </g>
                       {textValue && (
                         <text
+                          aria-hidden="true"
                           x={cx}
                           y={y + 4}
                           textAnchor="middle"
                           fontSize="10"
                           fontWeight="bold"
                           fill="#ffffff"
+                          style={{ pointerEvents: "none" }}
                         >
                           {textValue}
                         </text>

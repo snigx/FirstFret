@@ -37,33 +37,42 @@ export function OnboardingClient() {
   );
 
   async function handleComplete() {
+    if (saving) return;
     setSaving(true);
     setError(null);
     try {
-      const [settingsRes, profileRes] = await Promise.all([
-        fetch("/api/me/settings", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            activeInstrument: instrument,
-            handedness,
-            onboardingCompleted: true,
-          }),
-        }),
-        fetch(`/api/me/profile/${instrument.toLowerCase()}`, {
+      const profileRes = await fetch(
+        `/api/me/profile/${instrument.toLowerCase()}`,
+        {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             level,
             ...(instrument === "UKULELE" ? { ukuleleType } : { guitarStyle }),
           }),
-        }),
-      ]);
-      if (!settingsRes.ok) {
-        throw new Error("Could not save user settings.");
-      }
+        }
+      );
       if (!profileRes.ok) {
-        throw new Error("Could not save instrument profile.");
+        const err = (await profileRes.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(err?.error ?? "Could not save instrument profile.");
+      }
+
+      const settingsRes = await fetch("/api/me/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          activeInstrument: instrument,
+          handedness,
+          onboardingCompleted: true,
+        }),
+      });
+      if (!settingsRes.ok) {
+        const err = (await settingsRes.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(err?.error ?? "Could not save user settings.");
       }
 
       window.location.assign("/dashboard");
@@ -84,9 +93,8 @@ export function OnboardingClient() {
             {[1, 2, 3].map((n) => (
               <span
                 key={n}
-                className={`h-1.5 w-8 rounded-full ${
-                  n <= step ? "bg-brand-500" : "bg-slate-700"
-                }`}
+                className={`h-1.5 w-8 rounded-full ${n <= step ? "bg-brand-500" : "bg-slate-700"
+                  }`}
               />
             ))}
           </div>
@@ -119,11 +127,10 @@ export function OnboardingClient() {
                   key={opt}
                   type="button"
                   onClick={() => setInstrument(opt)}
-                  className={`min-h-[88px] p-4 rounded-xl border text-left transition-colors ${
-                    instrument === opt
-                      ? "border-brand-500 bg-brand-500/10"
-                      : "border-slate-700 bg-surface-800 hover:border-slate-600"
-                  }`}
+                  className={`min-h-[88px] p-4 rounded-xl border text-left transition-colors ${instrument === opt
+                    ? "border-brand-500 bg-brand-500/10"
+                    : "border-slate-700 bg-surface-800 hover:border-slate-600"
+                    }`}
                 >
                   <div className="font-semibold text-base">
                     {opt === "GUITAR" ? "Guitar (6-String)" : "Ukulele (4-String)"}
@@ -146,11 +153,10 @@ export function OnboardingClient() {
                       key={style}
                       type="button"
                       onClick={() => setGuitarStyle(style)}
-                      className={`min-h-[44px] rounded-xl border text-sm font-medium capitalize ${
-                        guitarStyle === style
-                          ? "border-brand-500 bg-brand-500/15 text-brand-300"
-                          : "border-slate-700 bg-surface-800 text-slate-300"
-                      }`}
+                      className={`min-h-[44px] rounded-xl border text-sm font-medium capitalize ${guitarStyle === style
+                        ? "border-brand-500 bg-brand-500/15 text-brand-300"
+                        : "border-slate-700 bg-surface-800 text-slate-300"
+                        }`}
                     >
                       {style}
                     </button>
@@ -170,11 +176,10 @@ export function OnboardingClient() {
                       key={u.id}
                       type="button"
                       onClick={() => setUkuleleType(u.id)}
-                      className={`min-h-[56px] p-2.5 rounded-xl border text-left ${
-                        ukuleleType === u.id
-                          ? "border-brand-500 bg-brand-500/15"
-                          : "border-slate-700 bg-surface-800"
-                      }`}
+                      className={`min-h-[56px] p-2.5 rounded-xl border text-left ${ukuleleType === u.id
+                        ? "border-brand-500 bg-brand-500/15"
+                        : "border-slate-700 bg-surface-800"
+                        }`}
                     >
                       <div className="text-sm font-medium">{u.label}</div>
                       <div className="text-xs text-slate-400">{u.sub}</div>
@@ -215,11 +220,10 @@ export function OnboardingClient() {
                   key={h.id}
                   type="button"
                   onClick={() => setHandedness(h.id)}
-                  className={`min-h-[88px] p-4 rounded-xl border text-left ${
-                    handedness === h.id
-                      ? "border-brand-500 bg-brand-500/10"
-                      : "border-slate-700 bg-surface-800"
-                  }`}
+                  className={`min-h-[88px] p-4 rounded-xl border text-left ${handedness === h.id
+                    ? "border-brand-500 bg-brand-500/10"
+                    : "border-slate-700 bg-surface-800"
+                    }`}
                 >
                   <div className="font-semibold">{h.title}</div>
                   <div className="text-xs text-slate-400 mt-1">{h.desc}</div>
@@ -280,11 +284,10 @@ export function OnboardingClient() {
                   key={tier.id}
                   type="button"
                   onClick={() => setLevel(tier.id)}
-                  className={`w-full min-h-[72px] p-4 rounded-xl border text-left ${
-                    level === tier.id
-                      ? "border-brand-500 bg-brand-500/10"
-                      : "border-slate-700 bg-surface-800"
-                  }`}
+                  className={`w-full min-h-[72px] p-4 rounded-xl border text-left ${level === tier.id
+                    ? "border-brand-500 bg-brand-500/10"
+                    : "border-slate-700 bg-surface-800"
+                    }`}
                 >
                   <div className="font-semibold">{tier.title}</div>
                   <div className="text-xs text-slate-400 mt-0.5">{tier.desc}</div>
@@ -345,11 +348,10 @@ export function OnboardingClient() {
                             onClick={() =>
                               setQuizAnswers((prev) => ({ ...prev, [q.id]: opt.id }))
                             }
-                            className={`w-full min-h-[44px] px-3 py-2 rounded-lg border text-left text-xs ${
-                              quizAnswers[q.id] === opt.id
-                                ? "border-brand-500 bg-brand-500/15 text-brand-200"
-                                : "border-slate-700 bg-surface-900 text-slate-300"
-                            }`}
+                            className={`w-full min-h-[44px] px-3 py-2 rounded-lg border text-left text-xs ${quizAnswers[q.id] === opt.id
+                              ? "border-brand-500 bg-brand-500/15 text-brand-200"
+                              : "border-slate-700 bg-surface-900 text-slate-300"
+                              }`}
                           >
                             {opt.label}
                           </button>

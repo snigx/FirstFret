@@ -17,31 +17,43 @@ const settingsPatchSchema = z.object({
 });
 
 export async function PATCH(request: NextRequest) {
-  const user = await getSessionAccount();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  try {
+    const user = await getSessionAccount();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
-  const body = await request.json().catch(() => null);
-  const parsed = settingsPatchSchema.safeParse(body);
-  if (!parsed.success) {
+    const body = await request.json().catch(() => null);
+    const parsed = settingsPatchSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid settings payload.", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const settings = user.settings
+      ? await prisma.userSettings.update({
+          where: { userId: user.id },
+          data: parsed.data,
+        })
+      : await prisma.userSettings.upsert({
+          where: { userId: user.id },
+          update: parsed.data,
+          create: {
+            userId: user.id,
+            ...parsed.data,
+          },
+        });
+
+    revalidatePath("/dashboard");
+
+    return NextResponse.json({ settings });
+  } catch (error) {
+    console.error("Settings patch error:", error);
     return NextResponse.json(
-      { error: "Invalid settings payload.", details: parsed.error.flatten() },
-      { status: 400 }
+      { error: "Unable to save settings right now." },
+      { status: 500 }
     );
   }
-
-  const settings = await prisma.userSettings.upsert({
-    where: { userId: user.id },
-    update: parsed.data,
-    create: {
-      userId: user.id,
-      ...parsed.data,
-    },
-  });
-
-  revalidatePath("/", "layout");
-  revalidatePath("/dashboard");
-
-  return NextResponse.json({ settings });
 }

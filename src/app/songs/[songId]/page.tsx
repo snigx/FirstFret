@@ -10,7 +10,11 @@ export default async function SongDetailPage({
 }: {
   params: Promise<{ songId: string }>;
 }) {
-  const user = await getSessionAccount();
+  const { songId } = await params;
+  const [user, publicSong] = await Promise.all([
+    getSessionAccount(),
+    getCachedPublicSongById(songId),
+  ]);
   if (!user) {
     redirect("/login");
   }
@@ -18,10 +22,8 @@ export default async function SongDetailPage({
     redirect("/onboarding");
   }
 
-  const { songId } = await params;
   const song =
-    (await getCachedPublicSongById(songId)) ??
-    (await prisma.song.findUnique({ where: { id: songId } }));
+    publicSong ?? (await prisma.song.findUnique({ where: { id: songId } }));
   if (!song || (!song.isPublic && song.createdByUserId !== user.id)) {
     notFound();
   }

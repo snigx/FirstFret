@@ -281,14 +281,16 @@ function getRawPositions(
     if (found) return found.positions;
   }
 
-  // Fallback for guitar qualities missing in chords-db (e.g., Cadd9 -> add9)
+  // Fallback only for known guitar suffix aliases without corrupting minor/altered chords to major
   if (instrument === "GUITAR") {
     const dbKey = GUITAR_DB_KEY_MAP[root] ?? "C";
     const entries = getGuitarDb().chords[dbKey] ?? [];
-    const fallback = entries.find(
-      (e) => e.suffix === quality.replace(/^add/, "add") || e.suffix === "major"
-    );
-    return fallback?.positions ?? [];
+    const fallbackSuffix =
+      quality === "m7b5" ? "m7b5" : quality === "dim7" ? "dim" : null;
+    if (fallbackSuffix) {
+      const fallback = entries.find((e) => e.suffix === fallbackSuffix);
+      if (fallback) return fallback.positions;
+    }
   }
   return [];
 }

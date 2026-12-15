@@ -6,14 +6,15 @@ import {
   getSessionAccount,
   hashPassword,
   hashSessionToken,
+  MAX_PASSWORD_LENGTH,
   SESSION_COOKIE_NAME,
   validatePasswordStrength,
   verifyPassword,
 } from "@/lib/auth";
 
 const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1),
-  newPassword: z.string().min(1),
+  currentPassword: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+  newPassword: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 });
 
 export async function POST(request: NextRequest) {

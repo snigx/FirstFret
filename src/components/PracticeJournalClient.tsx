@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
 import {
   CheckCircle2,
   Mic,
@@ -77,18 +76,20 @@ export function PracticeJournalClient({
     initialSuggestedMilestone
   );
   const [chordOrSongRef, setChordOrSongRef] = useState("C ↔ Am");
-  const [bpm, setBpm] = useState<number>(80);
+  const [bpmInput, setBpmInput] = useState("80");
   const [notes, setNotes] = useState("");
 
   const [recording, setRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [pendingBlob, setPendingBlob] = useState<{
     blob: Blob;
+    mediaType: JournalMediaType;
     mimeType: string;
     durationSeconds: number;
     objectUrl: string;
   } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -114,11 +115,23 @@ export function PracticeJournalClient({
   const startedAtRef = useRef<number>(0);
   const pendingBlobUrlRef = useRef<string | null>(null);
   const prevInstrumentRef = useRef<InstrumentKey>(instrument);
+  const isMountedRef = useRef(true);
+  const recSeqRef = useRef(0);
 
   useEffect(() => {
+    isMountedRef.current = true;
     setHydrated(true);
     return () => {
+      isMountedRef.current = false;
+      recSeqRef.current += 1;
       if (timerRef.current) clearInterval(timerRef.current);
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // Ignore recorder stop errors during unmount
+        }
+      }
       streamRef.current?.getTracks().forEach((t) => t.stop());
       if (pendingBlobUrlRef.current) {
         URL.revokeObjectURL(pendingBlobUrlRef.current);
@@ -191,25 +204,33 @@ export function PracticeJournalClient({
       return;
     }
 
+    const captureType = mediaType;
+    const seq = ++recSeqRef.current;
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
         video:
-          mediaType === "VIDEO"
+          captureType === "VIDEO"
             ? { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24 } }
             : false,
       });
 
+      if (!isMountedRef.current || recSeqRef.current !== seq) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
       const selectedMime = selectJournalRecorderMimeType(
         (m) => MediaRecorder.isTypeSupported(m),
-        mediaType
+        captureType
       );
       const recorder = new MediaRecorder(stream, {
         mimeType: MediaRecorder.isTypeSupported(selectedMime)
           ? selectedMime
           : undefined,
         audioBitsPerSecond: 48_000,
-        ...(mediaType === "VIDEO" ? { videoBitsPerSecond: 500_000 } : {}),
+        ...(captureType === "VIDEO" ? { videoBitsPerSecond: 500_000 } : {}),
       });
 
       chunksRef.current = [];
@@ -221,6 +242,7 @@ export function PracticeJournalClient({
       };
 
       recorder.onstop = () => {
+        if (!isMountedRef.current) return;
         const durationSeconds = Math.max(
           1,
           Math.min(
@@ -235,7 +257,13 @@ export function PracticeJournalClient({
         }
         const objectUrl = URL.createObjectURL(blob);
         pendingBlobUrlRef.current = objectUrl;
-        setPendingBlob({ blob, mimeType: finalMime, durationSeconds, objectUrl });
+        setPendingBlob({
+          blob,
+          mediaType: captureType,
+          mimeType: finalMime,
+          durationSeconds,
+          objectUrl,
+        });
       };
 
       streamRef.current = stream;
@@ -251,19 +279,29 @@ export function PracticeJournalClient({
         }
       }, 250);
     } catch {
-      setErrorMsg("Microphone/camera permission was denied or no input device was detected. Allow access in your browser site settings and try again.");
+      stream?.getTracks().forEach((t) => t.stop());
+      if (isMountedRef.current) {
+        setErrorMsg("Microphone/camera permission was denied or no input device was detected. Allow access in your browser site settings and try again.");
+      }
     }
   }
 
   async function saveTake(
     blobInput?: {
       blob: Blob;
+      mediaType?: JournalMediaType;
       mimeType: string;
       durationSeconds: number;
     }
   ) {
     const target = blobInput ?? pendingBlob;
     if (!target) return;
+    const effectiveMediaType = target.mediaType ?? mediaType;
+    const rawBpm = bpmInput.trim() ? Number(bpmInput) : null;
+    const parsedBpm =
+      rawBpm !== null && Number.isFinite(rawBpm)
+        ? Math.max(30, Math.min(240, Math.round(rawBpm)))
+        : null;
 
     setUploading(true);
     setErrorMsg(null);
@@ -275,15 +313,15 @@ export function PracticeJournalClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           instrument,
-          mediaType,
+          mediaType: effectiveMediaType,
           mimeType: target.mimeType,
           sizeBytes: target.blob.size,
           durationSeconds: target.durationSeconds,
         }),
       });
-      const urlData = await urlRes.json();
-      if (!urlRes.ok) {
-        setErrorMsg(urlData.error || "Unable to prepare upload.");
+      const urlData = await urlRes.json().catch(() => null);
+      if (!urlRes.ok || !urlData) {
+        setErrorMsg(urlData?.error || "Unable to prepare upload.");
         return;
       }
 
@@ -294,6 +332,7 @@ export function PracticeJournalClient({
           setErrorMsg("Supabase client configuration missing.");
           return;
         }
+        const { createClient } = await import("@supabase/supabase-js");
         const supabase = createClient(supabaseUrl, supabaseKey);
         const { error: uploadErr } = await supabase.storage
           .from(urlData.bucket)
@@ -315,7 +354,8 @@ export function PracticeJournalClient({
           body: target.blob,
         });
         if (!putRes.ok) {
-          setErrorMsg("Local signed upload failed.");
+          const putData = await putRes.json().catch(() => null);
+          setErrorMsg(putData?.error || "Local signed upload failed.");
           return;
         }
       }
@@ -325,20 +365,20 @@ export function PracticeJournalClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           instrument,
-          mediaType,
+          mediaType: effectiveMediaType,
           storagePath: urlData.path,
           mimeType: target.mimeType,
           sizeBytes: target.blob.size,
           durationSeconds: target.durationSeconds,
           milestoneTag,
           chordOrSongRef: chordOrSongRef || null,
-          bpm: bpm || null,
+          bpm: parsedBpm,
           notes: notes || null,
         }),
       });
-      const saveData = await saveRes.json();
-      if (!saveRes.ok) {
-        setErrorMsg(saveData.error || "Unable to save journal entry.");
+      const saveData = await saveRes.json().catch(() => null);
+      if (!saveRes.ok || !saveData) {
+        setErrorMsg(saveData?.error || "Unable to save journal entry.");
         return;
       }
 
@@ -359,23 +399,54 @@ export function PracticeJournalClient({
   }
 
   async function deleteEntry(id: string) {
+    if (deletingId) return;
     const removed = entries.find((e) => e.id === id);
     if (!removed) return;
+    setDeletingId(id);
+    setErrorMsg(null);
+    const remaining = entries.filter((e) => e.id !== id);
+    const remainingForInstrument = remaining.filter(
+      (e) => e.instrument === instrument
+    );
+
     // Unmount <audio>/<video> elements immediately before server file deletion prevents stray range 404s
-    setEntries((prev) => prev.filter((e) => e.id !== id));
+    setEntries(remaining);
+    if (soloReview?.entryId === id) {
+      setSoloReview(null);
+      setAnalysisError(null);
+    }
+    if (compareAId === id) {
+      setCompareAId(
+        remainingForInstrument[remainingForInstrument.length - 1]?.id ?? ""
+      );
+    }
+    if (compareBId === id) {
+      setCompareBId(remainingForInstrument[0]?.id ?? "");
+    }
     setQuota((q) => ({
       ...q,
       usedClips: Math.max(0, q.usedClips - 1),
       usedBytes: Math.max(0, q.usedBytes - removed.sizeBytes),
     }));
-    const res = await fetch(`/api/journal/${id}`, { method: "DELETE" });
-    if (!res.ok) {
+
+    try {
+      const res = await fetch(`/api/journal/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || "Unable to delete take.");
+      }
+    } catch (err) {
       setEntries((prev) => [removed, ...prev]);
       setQuota((q) => ({
         ...q,
         usedClips: q.usedClips + 1,
         usedBytes: q.usedBytes + removed.sizeBytes,
       }));
+      setErrorMsg(
+        err instanceof Error ? err.message : "Network error while deleting take."
+      );
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -463,7 +534,7 @@ export function PracticeJournalClient({
 
       {/* Milestone Prompt Banner */}
       <div className="rounded-2xl border border-brand-500/35 bg-brand-500/10 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2 text-brand-300 font-semibold">
+        <div className="flex items-center gap-2 text-brand-700 dark:text-brand-300 font-semibold">
           <Sparkles className="h-4 w-4" />
           <span>
             Suggested Milestone Snapshot:{" "}
@@ -479,7 +550,7 @@ export function PracticeJournalClient({
               className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
                 mediaType === mt
                   ? "border-brand-500 bg-brand-500 text-white"
-                  : "border-slate-700 text-slate-300"
+                  : "border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300"
               }`}
             >
               {mt === "AUDIO" ? (
@@ -529,8 +600,9 @@ export function PracticeJournalClient({
             aria-label="Take BPM"
             min={30}
             max={240}
-            value={bpm}
-            onChange={(e) => setBpm(Number(e.target.value))}
+            value={bpmInput}
+            onChange={(e) => setBpmInput(e.target.value)}
+            placeholder="BPM (optional)"
             className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 text-sm"
           />
         </div>
@@ -578,12 +650,12 @@ export function PracticeJournalClient({
         </div>
 
         {pendingBlob && (
-          <div className="rounded-xl border border-slate-700 bg-surface-950 p-3 space-y-2">
-            <div className="text-xs font-semibold text-slate-300">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-surface-950 p-3 space-y-2">
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Preview Take ({pendingBlob.durationSeconds}s ·{" "}
               {Math.max(1, Math.round(pendingBlob.blob.size / 1024))} KB)
             </div>
-            {mediaType === "VIDEO" ? (
+            {pendingBlob.mediaType === "VIDEO" ? (
               <video
                 src={pendingBlob.objectUrl}
                 controls
@@ -603,7 +675,7 @@ export function PracticeJournalClient({
                   pendingBlob.blob
                 )
               }
-              className="min-h-[44px] px-4 rounded-xl border border-brand-500/40 bg-brand-500/15 hover:bg-brand-500/25 text-brand-300 text-xs font-semibold flex items-center gap-2"
+              className="min-h-[44px] px-4 rounded-xl border border-brand-500/40 bg-brand-500/15 hover:bg-brand-500/25 text-brand-700 dark:text-brand-300 text-xs font-semibold flex items-center gap-2"
             >
               <Wand2 className="h-4 w-4" />
               <span>
@@ -619,7 +691,7 @@ export function PracticeJournalClient({
           <div
             role="alert"
             data-testid="journal-error-banner"
-            className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300"
+            className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300"
           >
             {errorMsg}
           </div>
@@ -628,7 +700,7 @@ export function PracticeJournalClient({
         {successMsg && (
           <div
             data-testid="journal-saved-banner"
-            className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-300 flex items-center gap-2"
+            className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2"
           >
             <CheckCircle2 className="h-4 w-4" />
             <span>{successMsg}</span>
@@ -650,10 +722,10 @@ export function PracticeJournalClient({
             ].map((slot) => (
               <div
                 key={slot.label}
-                className="rounded-xl border border-slate-800 bg-surface-950/60 p-4 space-y-3"
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-950/60 p-4 space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-brand-400">
+                  <span className="text-xs font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400">
                     {slot.label}
                   </span>
                   <select
@@ -662,11 +734,11 @@ export function PracticeJournalClient({
                     aria-label={slot.label}
                     value={slot.selectedId}
                     onChange={(e) => slot.setId(e.target.value)}
-                    className="min-h-[44px] rounded-xl border border-slate-700 bg-surface-900 px-2.5 text-xs"
+                    className="min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-surface-900 px-2.5 text-xs"
                   >
                     {instrumentEntries.map((ent) => (
                       <option key={ent.id} value={ent.id}>
-                        {ent.milestoneTag} · {ent.chordOrSongRef || "Take"} (
+                        {ent.milestoneTag.replace("_", " ")} · {ent.chordOrSongRef || "Take"} (
                         {new Date(ent.createdAt).toLocaleDateString()})
                       </option>
                     ))}
@@ -693,7 +765,7 @@ export function PracticeJournalClient({
       <section className="space-y-3">
         <h2 className="text-lg font-bold">Saved Practice Takes ({instrumentEntries.length})</h2>
         {instrumentEntries.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 text-sm text-slate-400">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 text-sm text-slate-600 dark:text-slate-400">
             No clips recorded for {instrument.toLowerCase()} yet. Hit Record above to capture your Day 1 benchmark!
           </div>
         ) : (
@@ -706,22 +778,23 @@ export function PracticeJournalClient({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-brand-500/15 text-brand-400 text-xs font-bold">
+                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-400 text-xs font-bold">
                       {entry.milestoneTag.replace("_", " ")}
                     </span>
                     <div className="font-semibold text-sm mt-1">
                       {entry.chordOrSongRef || "Practice Take"}
                       {entry.bpm ? ` · ${entry.bpm} BPM` : ""}
                     </div>
-                    <div className="text-xs text-slate-400">
+                    <div className="text-xs text-slate-600 dark:text-slate-400">
                       {entry.durationSeconds}s · {Math.max(1, Math.round(entry.sizeBytes / 1024))} KB
                     </div>
                   </div>
                   <button
                     type="button"
                     aria-label="Delete take"
+                    disabled={deletingId === entry.id}
                     onClick={() => void deleteEntry(entry.id)}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-slate-700 hover:border-red-500 text-slate-400 hover:text-red-400"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 hover:border-red-500 disabled:opacity-40 text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -731,7 +804,7 @@ export function PracticeJournalClient({
                 ) : (
                   <audio src={entry.playbackUrl} controls className="w-full" />
                 )}
-                {entry.notes && <p className="text-xs text-slate-400">{entry.notes}</p>}
+                {entry.notes && <p className="text-xs text-slate-600 dark:text-slate-400">{entry.notes}</p>}
                 <button
                   type="button"
                   data-testid={`analyze-solo-btn-${entry.id}`}
@@ -743,7 +816,7 @@ export function PracticeJournalClient({
                       entry.playbackUrl
                     )
                   }
-                  className="min-h-[44px] px-3.5 rounded-xl border border-brand-500/40 bg-brand-500/10 hover:bg-brand-500/20 text-brand-300 text-xs font-semibold flex items-center gap-2"
+                  className="min-h-[44px] px-3.5 rounded-xl border border-brand-500/40 bg-brand-500/10 hover:bg-brand-500/20 text-brand-700 dark:text-brand-300 text-xs font-semibold flex items-center gap-2"
                 >
                   <Wand2 className="h-3.5 w-3.5" />
                   <span>
@@ -769,25 +842,25 @@ export function PracticeJournalClient({
               <h2 className="text-lg font-bold">
                 Post-Take Solo-to-MIDI Review {soloReview ? `— ${soloReview.title}` : ""}
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Transcribed asynchronously in a lazy-loaded @spotify/basic-pitch Web Worker (pitch-bends highlighted in orange).
               </p>
             </div>
             {soloReview && (
-              <span className="text-xs font-mono font-bold text-brand-400">
+              <span className="text-xs font-mono font-bold text-brand-700 dark:text-brand-400">
                 {soloReview.notes.length} notes detected
               </span>
             )}
           </div>
 
           {analysisError && (
-            <p className="text-xs text-red-400">{analysisError}</p>
+            <p className="text-xs text-red-600 dark:text-red-400">{analysisError}</p>
           )}
 
           {soloReview && (
             <>
               {soloReview.notes.length === 0 ? (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   No pitched solo notes above threshold detected in this clip (silence or percussive strum only).
                 </p>
               ) : (

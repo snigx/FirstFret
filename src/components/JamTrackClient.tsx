@@ -16,7 +16,10 @@ import {
   type JamMixerState,
   type JamPlaybackState,
 } from "@/audio/jam-engine";
-import { playChordFrequencies } from "@/audio/sound-engine";
+import {
+  playChordFrequencies,
+  playPluckedFrequency,
+} from "@/audio/sound-engine";
 import { getChordVoicings, getVoicingSoundSpecs } from "@/core/chords/catalog";
 import {
   DEFAULT_JAM_PRESETS,
@@ -40,7 +43,7 @@ import {
   type InstrumentKey,
 } from "@/core/tunings/presets";
 import { useAppStore } from "@/store/useAppStore";
-import { useMetronomeStore } from "@/store/useMetronomeStore";
+import { stopOtherAudio, registerAudioStopper } from "@/audio/audio-coordinator";
 import { FullNeckFretboard } from "./FullNeckFretboard";
 
 export interface JamPresetRecord {
@@ -78,7 +81,6 @@ export function JamTrackClient({
   const storeInstrument = useAppStore((s) => s.activeInstrument);
   const handedness = useAppStore((s) => s.handedness);
   const audioLatencyOffsetMs = useAppStore((s) => s.audioLatencyOffsetMs);
-  const stopGlobalMetronome = useMetronomeStore((s) => s.stop);
 
   const instrument: InstrumentKey = storeHydrated
     ? storeInstrument
@@ -142,7 +144,10 @@ export function JamTrackClient({
 
   const [saveTitle, setSaveTitle] = useState("");
   const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveMessage, setSaveMessage] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const engineRef = useRef<JamTrackEngine | null>(null);
   const prevInstrumentRef = useRef<InstrumentKey>(instrument);
@@ -213,7 +218,12 @@ export function JamTrackClient({
   }, [mixer]);
 
   useEffect(() => {
+    const unregister = registerAudioStopper("jam-track", () => {
+      engineRef.current?.stop();
+      setPlayback((p) => ({ ...p, isPlaying: false }));
+    });
     return () => {
+      unregister();
       engineRef.current?.destroy();
       engineRef.current = null;
     };
@@ -276,7 +286,7 @@ export function JamTrackClient({
       return;
     }
 
-    stopGlobalMetronome();
+    stopOtherAudio("jam-track");
     engine.setConfig({
       progression,
       bpm,
@@ -309,6 +319,7 @@ export function JamTrackClient({
 
   async function handleSaveCustomPreset(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     const title = (saveTitle.trim() || `${chartTitle} (Custom)`).slice(0, 95);
     setSaving(true);
     setSaveMessage(null);
@@ -326,19 +337,30 @@ export function JamTrackClient({
           progressionJson: progression,
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
         preset?: JamPresetRecord;
         error?: string;
-      };
-      if (!res.ok || !data.preset) {
-        setSaveMessage(data.error ?? "Failed to save progression.");
+      } | null;
+      if (!res.ok || !data?.preset) {
+        setSaveMessage({
+          ok: false,
+          text: data?.error ?? "Failed to save progression.",
+        });
         return;
       }
       setPresets((prev) => [...prev, data.preset!]);
       setSelectedPresetId(data.preset.id);
       setChartTitle(data.preset.title);
       setSaveTitle("");
-      setSaveMessage(`Saved "${data.preset.title}" to your Jam Charts.`);
+      setSaveMessage({
+        ok: true,
+        text: `Saved "${data.preset.title}" to your Jam Charts.`,
+      });
+    } catch {
+      setSaveMessage({
+        ok: false,
+        text: "Network error while saving progression.",
+      });
     } finally {
       setSaving(false);
     }
@@ -389,7 +411,7 @@ export function JamTrackClient({
             onClick={() => void handleHearActiveChord()}
             className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-brand-500 text-sm font-semibold flex items-center gap-2"
           >
-            <Volume2 className="h-4 w-4 text-brand-400" />
+            <Volume2 className="h-4 w-4 text-brand-700 dark:text-brand-400" />
             <span>Hear {displayedActiveChord}</span>
           </button>
         </div>
@@ -400,7 +422,7 @@ export function JamTrackClient({
         <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h2 className="text-base font-bold flex items-center gap-2">
-              <Music2 className="h-4 w-4 text-brand-400" />
+              <Music2 className="h-4 w-4 text-brand-700 dark:text-brand-400" />
               <span>Chord Chart Progression</span>
             </h2>
             <div className="flex flex-wrap gap-2">
@@ -412,8 +434,8 @@ export function JamTrackClient({
                   onClick={() => applyPreset(p)}
                   className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors ${
                     selectedPresetId === p.id
-                      ? "border-brand-500 bg-brand-500/15 text-brand-400"
-                      : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                      ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-300"
+                      : "border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300"
                   }`}
                 >
                   {p.title}
@@ -440,10 +462,10 @@ export function JamTrackClient({
                       : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/60"
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-1">
                     <span>Bar {bar.barNumber}</span>
                     {isCurrentBar && playback.isPlaying && (
-                      <span className="font-mono font-bold text-brand-400">
+                      <span className="font-mono font-bold text-brand-700 dark:text-brand-400">
                         Beat {playback.beatInBar + 1}/{beatsPerBarNum}
                       </span>
                     )}
@@ -460,7 +482,7 @@ export function JamTrackClient({
                           key={`${bar.barNumber}-${sIdx}`}
                           className={`text-lg font-bold ${
                             isActiveSlot
-                              ? "text-brand-400"
+                              ? "text-brand-700 dark:text-brand-400"
                               : "text-slate-900 dark:text-white"
                           }`}
                         >
@@ -478,7 +500,7 @@ export function JamTrackClient({
           <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
             <label
               htmlFor="jam-chart-editor"
-              className="text-xs font-semibold text-slate-400 flex items-center gap-1.5"
+              className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5"
             >
               <Edit3 className="h-3.5 w-3.5" />
               <span>Edit Bars (separate bars with | and repeats with %)</span>
@@ -527,7 +549,16 @@ export function JamTrackClient({
             </button>
           </form>
           {saveMessage && (
-            <p className="text-xs text-emerald-400 font-medium">{saveMessage}</p>
+            <p
+              role={saveMessage.ok ? "status" : "alert"}
+              className={`text-xs font-medium ${
+                saveMessage.ok
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-red-700 dark:text-red-400"
+              }`}
+            >
+              {saveMessage.text}
+            </p>
           )}
         </div>
 
@@ -535,14 +566,14 @@ export function JamTrackClient({
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 space-y-5">
           <div>
             <h2 className="text-base font-bold">Band Style &amp; Tempo</h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Walking bassline + shell comping voice-led automatically via Tonal.
             </p>
           </div>
 
           <div className="space-y-3">
             <label htmlFor="jam-groove-style" className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-400">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                 Groove Style
               </span>
               <select
@@ -562,7 +593,7 @@ export function JamTrackClient({
 
             <div className="grid grid-cols-2 gap-3">
               <label htmlFor="jam-tempo-slider" className="block space-y-1">
-                <span className="text-xs font-semibold text-slate-400">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                   Tempo: {bpm} BPM
                 </span>
                 <input
@@ -578,7 +609,7 @@ export function JamTrackClient({
               </label>
 
               <label htmlFor="jam-time-signature" className="block space-y-1">
-                <span className="text-xs font-semibold text-slate-400">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                   Time Sig
                 </span>
                 <select
@@ -597,7 +628,7 @@ export function JamTrackClient({
 
           {/* Track Mixer */}
           <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
               Backing Mixer
             </h3>
 
@@ -638,14 +669,14 @@ export function JamTrackClient({
                     }
                     className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center ${
                       muted
-                        ? "border-red-500/40 bg-red-500/15 text-red-400"
+                        ? "border-red-500/40 bg-red-500/15 text-red-600 dark:text-red-400"
                         : "border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                     }`}
                   >
                     {muted ? (
                       <VolumeX className="h-4 w-4" />
                     ) : (
-                      <Volume2 className="h-4 w-4 text-brand-400" />
+                      <Volume2 className="h-4 w-4 text-brand-700 dark:text-brand-400" />
                     )}
                   </button>
                   <div className="flex-1 min-w-0">
@@ -656,7 +687,7 @@ export function JamTrackClient({
                       >
                         {track.label}
                       </label>
-                      <span className="text-slate-400">
+                      <span className="text-slate-600 dark:text-slate-400">
                         {muted ? "Muted" : `${Math.round(vol * 100)}%`}
                       </span>
                     </div>
@@ -675,7 +706,7 @@ export function JamTrackClient({
                           [track.volKey]: Number(e.target.value) / 100,
                         }))
                       }
-                      className="w-full accent-brand-500"
+                      className="w-full min-h-[44px] accent-brand-500"
                     />
                   </div>
                 </div>
@@ -690,7 +721,7 @@ export function JamTrackClient({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-brand-400">
+              <span className="text-xs font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400">
                 Active Chord Target
               </span>
               <span
@@ -700,8 +731,8 @@ export function JamTrackClient({
                 {displayedActiveChord}
               </span>
             </div>
-            <p className="text-xs text-slate-400">
-              Walking bassline: <span className="font-mono text-slate-200">{activeChordTheory.bassLine}</span> · Comping shell: <span className="font-mono text-slate-200">{activeChordTheory.compNames}</span>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Walking bassline: <span className="font-mono text-slate-900 dark:text-slate-200">{activeChordTheory.bassLine}</span> · Comping shell: <span className="font-mono text-slate-900 dark:text-slate-200">{activeChordTheory.compNames}</span>
             </p>
           </div>
 
@@ -761,6 +792,9 @@ export function JamTrackClient({
           displayMode="notes"
           leftHanded={handedness === "LEFT"}
           highlightedChordTones={chordToneOverlays}
+          onFretClick={(cell) =>
+            void playPluckedFrequency(cell.frequencyHz, { instrument })
+          }
         />
       </section>
     </div>

@@ -2,6 +2,14 @@ import { NextResponse } from "next/server";
 import { destroyCurrentSession } from "@/lib/auth";
 
 export async function POST() {
-  await destroyCurrentSession();
-  return NextResponse.json({ ok: true });
+  try {
+    await destroyCurrentSession();
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Logout failed:", err);
+    return NextResponse.json(
+      { error: "Unable to complete logout." },
+      { status: 500 }
+    );
+  }
 }

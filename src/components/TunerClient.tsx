@@ -142,49 +142,66 @@ export function TunerClient({
     }
   }, []);
 
-  const startMicrophone = useCallback(async () => {
-    userPausedRef.current = false;
-    setMicError(null);
-    if (
-      typeof window === "undefined" ||
-      !window.isSecureContext ||
-      !navigator.mediaDevices?.getUserMedia
-    ) {
-      setMicError(
-        "Microphone capture requires HTTPS (secure context) and browser audio permissions. Tap any string peg on the headstock to tune by ear."
-      );
-      return;
-    }
-
-    const requestId = ++micRequestSeqRef.current;
-    const isStale = () =>
-      !isMountedRef.current || micRequestSeqRef.current !== requestId;
-
-    let stream: MediaStream | null = null;
-    let ctx: AudioContext | null = null;
-
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-      });
-
-      if (isStale()) {
-        stream.getTracks().forEach((t) => t.stop());
+  const startMicrophone = useCallback(
+    async (options?: { silentAutoStart?: boolean }) => {
+      const silentAutoStart = options?.silentAutoStart === true;
+      userPausedRef.current = false;
+      setMicError(null);
+      if (
+        typeof window === "undefined" ||
+        !window.isSecureContext ||
+        !navigator.mediaDevices?.getUserMedia
+      ) {
+        if (!silentAutoStart) {
+          setMicError(
+            "Microphone capture requires HTTPS (secure context) and browser audio permissions. Tap any string peg on the headstock to tune by ear."
+          );
+        }
         return;
       }
 
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
-      ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        await ctx.resume();
-      }
+      const requestId = ++micRequestSeqRef.current;
+      const isStale = () =>
+        !isMountedRef.current || micRequestSeqRef.current !== requestId;
+
+      let stream: MediaStream | null = null;
+      let ctx: AudioContext | null = null;
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        });
+
+        if (isStale()) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        ctx = new AudioCtx();
+        if (ctx.state === "suspended") {
+          if (silentAutoStart) {
+            await Promise.race([
+              ctx.resume().catch(() => {}),
+              new Promise((resolve) => setTimeout(resolve, 350)),
+            ]);
+            if ((ctx.state as AudioContextState) !== "running") {
+              stream.getTracks().forEach((t) => t.stop());
+              void ctx.close().catch(() => {});
+              stopMicrophone(false);
+              return;
+            }
+          } else {
+            await ctx.resume();
+          }
+        }
 
       if (isStale()) {
         stream.getTracks().forEach((t) => t.stop());
@@ -263,9 +280,11 @@ export function TunerClient({
       }
       if (!isStale()) {
         stopMicrophone(false);
-        setMicError(
-          "Microphone access was denied or no input device was found. Grant mic access in browser settings or tap any headstock peg to tune by ear."
-        );
+        if (!silentAutoStart) {
+          setMicError(
+            "Microphone access was denied or no input device was found. Grant mic access in browser settings or tap any headstock peg to tune by ear."
+          );
+        }
       }
     }
   }, [stopMicrophone]);
@@ -280,7 +299,7 @@ export function TunerClient({
       .then((status) => {
         if (!isMountedRef.current || status.state !== "granted") return;
         if (!userPausedRef.current) {
-          void startMicrophone();
+          void startMicrophone({ silentAutoStart: true });
         }
       })
       .catch(() => {});
@@ -431,8 +450,8 @@ export function TunerClient({
             onClick={() => setChimeEnabled((v) => !v)}
             className={`min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center transition-colors ${
               chimeEnabled
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                : "border-slate-300 dark:border-slate-700 text-slate-400"
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400"
             }`}
           >
             {chimeEnabled ? (

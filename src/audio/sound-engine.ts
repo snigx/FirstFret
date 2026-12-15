@@ -1,4 +1,4 @@
-import { CacheStorage, Soundfont } from "smplr";
+import type { Soundfont } from "smplr";
 import { getPublicMediaUrl } from "@/lib/storage";
 import { getAudioContext } from "./context";
 
@@ -95,44 +95,52 @@ function ensureSamplers(ctx: AudioContext): void {
     return;
   }
 
-  try {
-    const urls = getSoundfontUrls();
-    const storage = CacheStorage("firstfret-samples");
-    const g = Soundfont(ctx, {
-      instrumentUrl: urls.guitar,
-      storage,
-      volume: 100,
-    });
-    guitarSampler = g;
-    g.load
-      .then(() => {
-        if (samplerAudioCtx === ctx) {
-          guitarReady = true;
-        }
-      })
-      .catch(() => {
-        guitarReady = false;
-      });
+  void import("smplr")
+    .then(({ CacheStorage, Soundfont }) => {
+      if (ctx.state === "closed" || samplerAudioCtx !== ctx) return;
+      try {
+        const urls = getSoundfontUrls();
+        const storage = CacheStorage("firstfret-samples");
+        const g = Soundfont(ctx, {
+          instrumentUrl: urls.guitar,
+          storage,
+          volume: 100,
+        });
+        guitarSampler = g;
+        g.load
+          .then(() => {
+            if (samplerAudioCtx === ctx) {
+              guitarReady = true;
+            }
+          })
+          .catch(() => {
+            guitarReady = false;
+          });
 
-    const u = Soundfont(ctx, {
-      instrumentUrl: urls.ukulele,
-      storage,
-      volume: 100,
-    });
-    ukuleleSampler = u;
-    u.load
-      .then(() => {
-        if (samplerAudioCtx === ctx) {
-          ukuleleReady = true;
-        }
-      })
-      .catch(() => {
+        const u = Soundfont(ctx, {
+          instrumentUrl: urls.ukulele,
+          storage,
+          volume: 100,
+        });
+        ukuleleSampler = u;
+        u.load
+          .then(() => {
+            if (samplerAudioCtx === ctx) {
+              ukuleleReady = true;
+            }
+          })
+          .catch(() => {
+            ukuleleReady = false;
+          });
+      } catch {
+        guitarReady = false;
         ukuleleReady = false;
-      });
-  } catch {
-    guitarReady = false;
-    ukuleleReady = false;
-  }
+      }
+    })
+    .catch(() => {
+      guitarReady = false;
+      ukuleleReady = false;
+    });
 }
 
 export async function playPluckedFrequency(

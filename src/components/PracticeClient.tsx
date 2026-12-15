@@ -20,6 +20,7 @@ import {
   getVoicingSoundSpecs,
 } from "@/core/chords/catalog";
 import {
+  OMC_PRESET_PAIRS,
   computeOmcBadge,
   computeRemainingTimerSeconds,
   type DailyRoutineBlock,
@@ -38,8 +39,8 @@ import {
 } from "@/core/tunings/presets";
 import { playPluckedFrequency } from "@/audio/sound-engine";
 import { MetronomeEngine } from "@/audio/metronome-engine";
+import { registerAudioStopper, stopOtherAudio } from "@/audio/audio-coordinator";
 import { useAppStore } from "@/store/useAppStore";
-import { useMetronomeStore } from "@/store/useMetronomeStore";
 import { ChordDiagram } from "./ChordDiagram";
 import { ChordTransitionCard } from "./ChordTransitionCard";
 import { FullNeckFretboard } from "./FullNeckFretboard";
@@ -85,24 +86,13 @@ interface PracticeClientProps {
   initialTab?: PracticeTab;
   initialChords?: string[];
   initialZenMode?: boolean;
+  initialSrsCards?: SrsCardItem[];
+  initialSrsAvgRetention?: number;
+  initialOmcHistory?: DrillHistoryItem[];
+  initialOmcBest?: number;
 }
 
-const PRESET_PAIRS: Record<InstrumentKey, string[][]> = {
-  GUITAR: [
-    ["Em", "A"],
-    ["G", "C"],
-    ["D", "A"],
-    ["C", "F"],
-    ["G", "D", "Em", "C"],
-  ],
-  UKULELE: [
-    ["C", "F"],
-    ["C", "Am"],
-    ["F", "G7"],
-    ["F", "Bb"],
-    ["C", "Am", "F", "G7"],
-  ],
-};
+const PRESET_PAIRS = OMC_PRESET_PAIRS;
 
 const ALL_SELECTABLE_CHORDS = [
   "C",
@@ -169,6 +159,10 @@ export function PracticeClient({
   initialTab = "routine",
   initialChords,
   initialZenMode = false,
+  initialSrsCards,
+  initialSrsAvgRetention,
+  initialOmcHistory,
+  initialOmcBest,
 }: PracticeClientProps) {
   const storeHydrated = useAppStore((s) => s.hydrated);
   const storeInstrument = useAppStore((s) => s.activeInstrument);
@@ -198,17 +192,22 @@ export function PracticeClient({
   );
   const [routine, setRoutine] = useState<DailyRoutinePlan>(initialRoutine);
   const [streak, setStreak] = useState(initialStreak);
-  const [srsCards, setSrsCards] = useState<SrsCardItem[]>([]);
-  const [srsAvgRetention, setSrsAvgRetention] = useState<number>(100);
+  const [srsCards, setSrsCards] = useState<SrsCardItem[]>(initialSrsCards ?? []);
+  const [srsAvgRetention, setSrsAvgRetention] = useState<number>(
+    initialSrsAvgRetention ?? 100
+  );
   const [srsSavingKey, setSrsSavingKey] = useState<string | null>(null);
+  const [practiceError, setPracticeError] = useState<string | null>(null);
 
   // Routine Session Runner state
   const [runnerActive, setRunnerActive] = useState(false);
   const [runnerPaused, setRunnerPaused] = useState(false);
+  const [completingSession, setCompletingSession] = useState(false);
   const [blockIndex, setBlockIndex] = useState(0);
   const [blockRemainingSec, setBlockRemainingSec] = useState(
     initialRoutine.blocks[0]?.durationSeconds ?? 120
   );
+  const routineEndMsRef = useRef<number | null>(null);
   const [sessionCompletedMsg, setSessionCompletedMsg] = useState<string | null>(null);
 
   // OMC & Perfect Fast state
@@ -225,8 +224,10 @@ export function PracticeClient({
   const [omcActiveChordIdx, setOmcActiveChordIdx] = useState(0);
   const [omcSaving, setOmcSaving] = useState(false);
   const [omcResultMsg, setOmcResultMsg] = useState<string | null>(null);
-  const [omcHistory, setOmcHistory] = useState<DrillHistoryItem[]>([]);
-  const [omcBest, setOmcBest] = useState<number>(0);
+  const [omcHistory, setOmcHistory] = useState<DrillHistoryItem[]>(
+    initialOmcHistory ?? []
+  );
+  const [omcBest, setOmcBest] = useState<number>(initialOmcBest ?? 0);
 
   const omcCountRef = useRef(0);
   omcCountRef.current = omcCount;
@@ -293,9 +294,68 @@ export function PracticeClient({
   }, [instrument, stopCpMic]);
 
   const targetKey = omcChords.join("-");
+  const loadedDailyKeyRef = useRef<string>(
+    `${initialInstrument}:${initialRoutine.totalMinutes}`
+  );
+  const loadedSrsInstRef = useRef<InstrumentKey | null>(
+    initialSrsCards !== undefined ? initialInstrument : null
+  );
+  const loadedOmcKeyRef = useRef<string | null>(
+    initialOmcHistory !== undefined
+      ? `${initialInstrument}:OMC:${(
+          initialChords && initialChords.length >= 2
+            ? initialChords
+            : PRESET_PAIRS[initialInstrument][0]
+        ).join("-")}`
+      : null
+  );
+
+  // Stop active playback / drills when switching tabs
+  const prevTabRef = useRef<PracticeTab>(tab);
+  useEffect(() => {
+    if (prevTabRef.current !== tab) {
+      prevTabRef.current = tab;
+      setSrRunning(false);
+      setCpPlaying(false);
+      setOmcRunning(false);
+      pfEngineRef.current?.stop();
+      stopCpMic();
+    }
+  }, [tab, stopCpMic]);
+
+  const displayFocusSummary = React.useMemo(() => {
+    if (!routine.focusSummary.includes("spaced-repetition review")) {
+      return routine.focusSummary;
+    }
+    const dueCount = srsCards.filter((c) => c.isDue).length;
+    const [, ...rest] = routine.focusSummary.split(" · ");
+    const tail = rest.length > 0 ? ` · ${rest.join(" · ")}` : "";
+    if (dueCount === 0) {
+      return `All spaced-repetition reviews complete${tail}`;
+    }
+    return `${dueCount} spaced-repetition review${dueCount === 1 ? "" : "s"} due${tail}`;
+  }, [routine.focusSummary, srsCards]);
+
+  // Register cross-page audio coordinator stopper
+  useEffect(() => {
+    const unregister = registerAudioStopper("practice-page", () => {
+      pfEngineRef.current?.stop();
+      srEngineRef.current?.stop();
+      if (isMountedRef.current) {
+        setOmcRunning(false);
+        setSrRunning(false);
+        setCpPlaying(false);
+      }
+    });
+    return unregister;
+  }, []);
 
   // Refresh routine when instrument or duration changes
   useEffect(() => {
+    const nextKey = `${instrument}:${durationMinutes}`;
+    if (loadedDailyKeyRef.current === nextKey) return;
+    loadedDailyKeyRef.current = nextKey;
+
     let active = true;
     fetch(`/api/practice/daily?instrument=${instrument}&duration=${durationMinutes}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -329,13 +389,16 @@ export function PracticeClient({
   }, [instrument]);
 
   useEffect(() => {
+    if (loadedSrsInstRef.current === instrument) return;
+    loadedSrsInstRef.current = instrument;
     void fetchSrsDue();
-  }, [fetchSrsDue]);
+  }, [instrument, fetchSrsDue]);
 
   async function submitSrsRating(
     card: SrsCardItem,
     manualRating: 1 | 2 | 3 | 4
   ) {
+    setPracticeError(null);
     setSrsSavingKey(card.itemKey);
     try {
       const res = await fetch("/api/srs/review", {
@@ -349,9 +412,14 @@ export function PracticeClient({
           manualRating,
         }),
       });
-      if (res.ok) {
-        await fetchSrsDue();
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setPracticeError(body?.error ?? "Unable to save spaced-repetition rating.");
+        return;
       }
+      await fetchSrsDue();
+    } catch {
+      setPracticeError("Network error while saving spaced-repetition rating.");
     } finally {
       setSrsSavingKey(null);
     }
@@ -379,47 +447,69 @@ export function PracticeClient({
   }, [instrument, omcMode, targetKey]);
 
   useEffect(() => {
+    const key = `${instrument}:${omcMode}:${targetKey}`;
+    if (loadedOmcKeyRef.current === key) return;
+    loadedOmcKeyRef.current = key;
     void fetchOmcHistory();
-  }, [fetchOmcHistory]);
+  }, [instrument, omcMode, targetKey, fetchOmcHistory]);
 
-  // Routine countdown timer
+  // Drift-free wall-clock routine countdown timer
   useEffect(() => {
-    if (!runnerActive || runnerPaused) return;
+    if (!runnerActive || runnerPaused) {
+      routineEndMsRef.current = null;
+      return;
+    }
+    routineEndMsRef.current = Date.now() + blockRemainingSec * 1000;
     const id = setInterval(() => {
-      setBlockRemainingSec((prev) => {
-        if (prev <= 1) {
-          if (blockIndex + 1 < routine.blocks.length) {
-            const nextIdx = blockIndex + 1;
-            setBlockIndex(nextIdx);
-            return routine.blocks[nextIdx].durationSeconds;
-          }
-          return 0;
+      const endMs = routineEndMsRef.current ?? Date.now();
+      const remaining = computeRemainingTimerSeconds(endMs, Date.now());
+      if (remaining <= 0) {
+        if (blockIndex + 1 < routine.blocks.length) {
+          const nextIdx = blockIndex + 1;
+          const nextDur = routine.blocks[nextIdx].durationSeconds;
+          routineEndMsRef.current = Date.now() + nextDur * 1000;
+          setBlockIndex(nextIdx);
+          setBlockRemainingSec(nextDur);
+        } else {
+          setBlockRemainingSec(0);
+          clearInterval(id);
         }
-        return prev - 1;
-      });
-    }, 1000);
+        return;
+      }
+      setBlockRemainingSec(remaining);
+    }, 250);
     return () => clearInterval(id);
+    // Intentionally omit blockRemainingSec so state updates don't reset end timestamp
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runnerActive, runnerPaused, blockIndex, routine.blocks]);
 
   async function completeRoutineSession() {
-    const totalCompletedSec = routine.blocks.reduce(
-      (acc, b) => acc + b.durationSeconds,
-      0
-    );
-    const res = await fetch("/api/practice/sessions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        instrument,
-        durationSeconds: Math.max(60, totalCompletedSec),
-        blocksCompleted: routine.blocks.map((b) => ({
-          type: b.type,
-          title: b.title,
-          durationSeconds: b.durationSeconds,
-        })),
-      }),
-    });
-    if (res.ok) {
+    if (completingSession) return;
+    setPracticeError(null);
+    setCompletingSession(true);
+    try {
+      const totalCompletedSec = routine.blocks.reduce(
+        (acc, b) => acc + b.durationSeconds,
+        0
+      );
+      const res = await fetch("/api/practice/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instrument,
+          durationSeconds: Math.max(60, totalCompletedSec),
+          blocksCompleted: routine.blocks.map((b) => ({
+            type: b.type,
+            title: b.title,
+            durationSeconds: b.durationSeconds,
+          })),
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setPracticeError(body?.error ?? "Unable to save practice session.");
+        return;
+      }
       const data = await res.json();
       setStreak({
         currentStreakDays: data.settings.currentStreakDays,
@@ -434,6 +524,10 @@ export function PracticeClient({
             }.${data.streakMeta?.earnedFreeze ? " +1 Rest Day Shield earned!" : ""}`
       );
       setRunnerActive(false);
+    } catch {
+      setPracticeError("Network error while saving practice session.");
+    } finally {
+      setCompletingSession(false);
     }
   }
 
@@ -444,6 +538,7 @@ export function PracticeClient({
       pfEngineRef.current?.stop();
       setOmcSaving(true);
       setOmcResultMsg(null);
+      setPracticeError(null);
       try {
         const res = await fetch("/api/drills/records", {
           method: "POST",
@@ -456,30 +551,35 @@ export function PracticeClient({
             bpm: omcMode === "PERFECT_FAST" ? perfectFastBpm : undefined,
           }),
         });
-        if (res.ok) {
-          const data = (await res.json()) as { personalBest: number };
-          const badge = computeOmcBadge(finalScore);
-          setOmcBest(data.personalBest);
-          setOmcResultMsg(
-            zenMode
-              ? `Saved ${finalScore} changes/min`
-              : `Saved ${finalScore} changes/min${
-                  badge ? ` (${badge} Badge!)` : ""
-                } · Personal Best: ${data.personalBest}`
-          );
-          await fetchOmcHistory();
-          void fetch("/api/srs/review", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              instrument,
-              cardType: "CHORD_PAIR",
-              itemKey: targetKey,
-              displayName: `Chord Switch: ${omcChords.join(" ↔ ")}`,
-              accuracyPct: Math.min(100, Math.round((finalScore / 50) * 100)),
-            }),
-          }).catch(() => {});
+        if (!res.ok) {
+          const body = (await res.json().catch(() => null)) as { error?: string } | null;
+          setPracticeError(body?.error ?? "Unable to save drill score right now.");
+          return;
         }
+        const data = (await res.json()) as { personalBest: number };
+        const badge = computeOmcBadge(finalScore);
+        setOmcBest(data.personalBest);
+        setOmcResultMsg(
+          zenMode
+            ? `Saved ${finalScore} changes/min`
+            : `Saved ${finalScore} changes/min${
+                badge ? ` (${badge} Badge!)` : ""
+              } · Personal Best: ${data.personalBest}`
+        );
+        await fetchOmcHistory();
+        void fetch("/api/srs/review", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            instrument,
+            cardType: "CHORD_PAIR",
+            itemKey: targetKey,
+            displayName: `Chord Switch: ${omcChords.join(" ↔ ")}`,
+            accuracyPct: Math.min(100, Math.round((finalScore / 50) * 100)),
+          }),
+        }).catch(() => {});
+      } catch {
+        setPracticeError("Network error while saving drill score.");
       } finally {
         setOmcSaving(false);
       }
@@ -521,7 +621,7 @@ export function PracticeClient({
       pfEngineRef.current?.stop();
       return;
     }
-    useMetronomeStore.getState().stop();
+    stopOtherAudio("practice-page");
     if (!pfEngineRef.current) {
       pfEngineRef.current = new MetronomeEngine();
     }
@@ -775,7 +875,7 @@ export function PracticeClient({
       return;
     }
     // Pause global Metronome Dock to prevent dual-scheduler audio collision
-    useMetronomeStore.getState().stop();
+    stopOtherAudio("practice-page");
     if (!srEngineRef.current) {
       srEngineRef.current = new MetronomeEngine();
     }
@@ -844,8 +944,8 @@ export function PracticeClient({
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
             Daily Practice Engine
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            {instrument === "GUITAR" ? "Guitar" : "Ukulele"} · {routine.focusSummary}
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            {instrument === "GUITAR" ? "Guitar" : "Ukulele"} · {displayFocusSummary}
           </p>
         </div>
 
@@ -856,12 +956,22 @@ export function PracticeClient({
               <span>{streak.currentStreakDays}d streak</span>
             </div>
             <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 text-xs font-semibold">
-              <Shield className="h-4 w-4 text-sky-400" />
+              <Shield className="h-4 w-4 text-sky-600 dark:text-sky-400" />
               <span>{streak.streakFreezeAvailable} shield</span>
             </div>
           </div>
         )}
       </div>
+
+      {practiceError && (
+        <div
+          role="alert"
+          data-testid="practice-error-alert"
+          className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
+        >
+          {practiceError}
+        </div>
+      )}
 
       {/* Ukulele Pre-Session Quick Tune (30s) Nudge (PRD 5.1.1.4) */}
       {instrument === "UKULELE" && !ukeNudgeDismissed && (
@@ -869,7 +979,7 @@ export function PracticeClient({
           data-testid="uke-quick-tune-nudge"
           className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
         >
-          <span className="text-amber-200">
+          <span className="text-amber-900 dark:text-amber-200">
             Nylon ukulele strings stretch quickly—take 30s to check G-C-E-A before drilling.
           </span>
           <div className="flex items-center gap-2">
@@ -882,7 +992,7 @@ export function PracticeClient({
             <button
               type="button"
               onClick={() => setUkeNudgeDismissed(true)}
-              className="min-h-[44px] px-3 rounded-xl border border-amber-500/40 text-xs text-amber-200"
+              className="min-h-[44px] px-3 rounded-xl border border-amber-600/40 dark:border-amber-500/40 text-xs text-amber-900 dark:text-amber-200"
             >
               Dismiss
             </button>
@@ -958,7 +1068,7 @@ export function PracticeClient({
           </div>
 
           {sessionCompletedMsg && (
-            <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3.5 text-sm text-emerald-300 flex items-center gap-2">
+            <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3.5 text-sm text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
               <CheckCircle2 className="h-5 w-5 shrink-0" />
               <span>{sessionCompletedMsg}</span>
             </div>
@@ -967,11 +1077,11 @@ export function PracticeClient({
           {runnerActive ? (
             <div className="rounded-2xl border border-brand-500/40 bg-white dark:bg-surface-900 p-6 space-y-5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-brand-400">
+                <span className="text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-400">
                   Block {blockIndex + 1} of {routine.blocks.length}
                 </span>
                 <div className="flex items-center gap-2 text-2xl font-extrabold tabular-nums">
-                  <Timer className="h-5 w-5 text-brand-400" />
+                  <Timer className="h-5 w-5 text-brand-700 dark:text-brand-400" />
                   <span>
                     {Math.floor(blockRemainingSec / 60)}:
                     {String(blockRemainingSec % 60).padStart(2, "0")}
@@ -983,7 +1093,7 @@ export function PracticeClient({
                 <h2 className="text-xl font-bold">
                   {routine.blocks[blockIndex]?.title}
                 </h2>
-                <p className="text-sm text-slate-400">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
                   {routine.blocks[blockIndex]?.description}
                 </p>
               </div>
@@ -1000,7 +1110,7 @@ export function PracticeClient({
                       <>
                         <Link
                           href="/tuner"
-                          className="min-h-[44px] px-4 rounded-xl bg-brand-500/15 border border-brand-500/40 text-brand-400 text-xs font-semibold flex items-center"
+                          className="min-h-[44px] px-4 rounded-xl bg-brand-500/15 border border-brand-500/40 text-brand-700 dark:text-brand-400 text-xs font-semibold flex items-center"
                         >
                           Open Quick Tuner
                         </Link>
@@ -1067,7 +1177,7 @@ export function PracticeClient({
                       setBlockIndex(next);
                       setBlockRemainingSec(routine.blocks[next].durationSeconds);
                     }}
-                    className="min-h-[44px] px-5 rounded-xl bg-surface-800 border border-slate-700 text-sm font-semibold"
+                    className="min-h-[44px] px-5 rounded-xl bg-slate-100 dark:bg-surface-800 border border-slate-300 dark:border-slate-700 text-sm font-semibold"
                   >
                     Next Block
                   </button>
@@ -1075,10 +1185,11 @@ export function PracticeClient({
 
                 <button
                   type="button"
+                  disabled={completingSession}
                   onClick={() => void completeRoutineSession()}
-                  className="min-h-[44px] px-5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-sm font-bold"
+                  className="min-h-[44px] px-5 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 text-sm font-bold"
                 >
-                  Complete &amp; Log Session
+                  {completingSession ? "Logging..." : "Complete & Log Session"}
                 </button>
               </div>
             </div>
@@ -1089,7 +1200,7 @@ export function PracticeClient({
                   key={block.id}
                   className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 space-y-2"
                 >
-                  <div className="flex items-center justify-between text-xs font-semibold text-brand-400">
+                  <div className="flex items-center justify-between text-xs font-semibold text-brand-700 dark:text-brand-400">
                     <span>Block {idx + 1}</span>
                     <span>{Math.round(block.durationSeconds / 60)} min</span>
                   </div>
@@ -1112,17 +1223,17 @@ export function PracticeClient({
                 <h2 className="text-base font-bold">
                   FSRS Spaced-Repetition Review Queue (90% Target Retention)
                 </h2>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Average recall retention: <strong>{srsAvgRetention}%</strong> · Cards adapt automatically after drills or manual self-rating.
                 </p>
               </div>
-              <span className="px-3 py-1 rounded-full bg-brand-500/15 text-brand-400 text-xs font-semibold">
+              <span className="px-3 py-1 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-400 text-xs font-semibold">
                 {srsCards.filter((c) => c.isDue).length} due now
               </span>
             </div>
 
             {srsCards.length === 0 ? (
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Complete a drill or lesson to populate your FSRS review schedule.
               </p>
             ) : (
@@ -1135,7 +1246,7 @@ export function PracticeClient({
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-bold text-sm">{card.displayName}</span>
-                      <span className="text-slate-400">
+                      <span className="text-slate-600 dark:text-slate-400">
                         {card.isDue
                           ? "Due today"
                           : `Next in ${card.scheduledDays}d`}{" "}
@@ -1240,11 +1351,11 @@ export function PracticeClient({
                 data-testid="perfect-fast-bpm-bar"
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-500/30 bg-brand-500/10 px-3.5 py-2.5 text-xs"
               >
-                <span className="text-brand-300 font-medium">
+                <span className="text-brand-800 dark:text-brand-300 font-medium">
                   Perfect Fast paces chord changes on Beat 1 of every bar at{" "}
                   <strong>{perfectFastBpm} BPM</strong>.
                 </span>
-                <label htmlFor="practice-perfect-fast-bpm" className="flex items-center gap-2 font-semibold text-white">
+                <label htmlFor="practice-perfect-fast-bpm" className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
                   <span>{perfectFastBpm} BPM</span>
                   <input
                     id="practice-perfect-fast-bpm"
@@ -1256,7 +1367,7 @@ export function PracticeClient({
                     step={5}
                     value={perfectFastBpm}
                     onChange={(e) => setPerfectFastBpm(Number(e.target.value))}
-                    className="accent-brand-500"
+                    className="accent-brand-500 min-h-[44px]"
                   />
                 </label>
               </div>
@@ -1264,7 +1375,7 @@ export function PracticeClient({
 
             {/* Custom Chord Selector */}
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-xs text-slate-400">Custom Chords:</span>
+              <span className="text-xs text-slate-600 dark:text-slate-400">Custom Chords:</span>
               {omcChords.map((c, idx) => (
                 <select
                   key={`${idx}-${c}`}
@@ -1355,7 +1466,7 @@ export function PracticeClient({
                   <Award className="h-5 w-5 text-amber-400" />
                   <span>{omcBest} / min</span>
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] text-slate-600 dark:text-slate-400">
                   30+ Bronze · 50+ Silver · 60+ Gold
                 </div>
               </div>
@@ -1405,7 +1516,7 @@ export function PracticeClient({
             {omcResultMsg && (
               <div
                 data-testid="omc-saved-banner"
-                className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-sm text-emerald-300 font-medium"
+                className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300 font-medium"
               >
                 {omcResultMsg}
               </div>
@@ -1413,7 +1524,7 @@ export function PracticeClient({
 
             {omcHistory.length > 0 && (
               <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1">
-                <div className="text-xs font-medium text-slate-400">
+                <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
                   Recent Trend ({omcChords.join(" ↔ ")})
                 </div>
                 <TrendSparkline records={omcHistory} />
@@ -1430,7 +1541,7 @@ export function PracticeClient({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold">Buzz &amp; Mute Isolator</h2>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Pluck each highlighted string cleanly one-by-one at 50 BPM.
                 </p>
               </div>
@@ -1474,7 +1585,7 @@ export function PracticeClient({
                   onClick={() => void toggleChordPerfectMic()}
                   className={`min-h-[44px] px-4 rounded-xl border text-sm font-semibold flex items-center gap-2 ${
                     cpMicActive
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                       : "border-slate-300 dark:border-slate-700"
                   }`}
                 >
@@ -1512,9 +1623,9 @@ export function PracticeClient({
                     }}
                     className={`w-full min-h-[48px] px-4 rounded-xl border flex items-center justify-between text-sm transition-colors ${
                       isClean
-                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                         : isCurrent
-                          ? "border-brand-500 bg-brand-500/15 text-white"
+                          ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-white"
                           : "border-slate-300 dark:border-slate-700"
                     }`}
                   >
@@ -1522,7 +1633,7 @@ export function PracticeClient({
                       String {spec.stringNumber} ·{" "}
                       {spec.fret < 0 ? "Muted (Skip)" : `Fret ${spec.fret} (${spec.noteName})`}
                     </span>
-                    <Volume2 className="h-4 w-4 text-slate-400" />
+                    <Volume2 className="h-4 w-4 text-slate-500 dark:text-slate-400" />
                   </button>
                 );
               })}
@@ -1599,7 +1710,7 @@ export function PracticeClient({
                   max={160}
                   value={srBpm}
                   onChange={(e) => setSrBpm(Number(e.target.value))}
-                  className="ml-2 accent-brand-500 align-middle"
+                  className="ml-2 accent-brand-500 align-middle min-h-[44px]"
                 />
               </label>
 

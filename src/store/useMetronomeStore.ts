@@ -10,6 +10,7 @@ import {
   type TimeSignature,
 } from "@/core/metronome";
 import { getMetronomeEngine } from "@/audio/metronome-engine";
+import { registerAudioStopper, stopOtherAudio } from "@/audio/audio-coordinator";
 import { useAppStore } from "@/store/useAppStore";
 
 interface MetronomeState {
@@ -90,6 +91,10 @@ export const useMetronomeStore = create<MetronomeState>((set, get) => ({
 
   start: async () => {
     const state = get();
+    stopOtherAudio("global-metronome");
+    registerAudioStopper("global-metronome", () => {
+      get().stop();
+    });
     const engine = getMetronomeEngine();
     engine.setVisualCallback((ev) => {
       if (ev.subIndex === 0) {

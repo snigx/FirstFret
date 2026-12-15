@@ -9,16 +9,31 @@ interface Week1SurvivalCardProps {
 
 export function Week1SurvivalCard({ instrument }: Week1SurvivalCardProps) {
   const [dismissed, setDismissed] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (dismissed) return null;
 
   async function handleDismiss() {
+    if (dismissing) return;
+    setErrorMsg(null);
+    setDismissing(true);
     setDismissed(true);
-    await fetch("/api/me/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ week1GuideDismissed: true }),
-    }).catch(() => {});
+    try {
+      const res = await fetch("/api/me/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ week1GuideDismissed: true }),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+    } catch {
+      setDismissed(false);
+      setErrorMsg("Could not dismiss guide right now. Please try again.");
+    } finally {
+      setDismissing(false);
+    }
   }
 
   return (
@@ -40,12 +55,22 @@ export function Week1SurvivalCard({ instrument }: Week1SurvivalCardProps) {
           type="button"
           data-testid="dismiss-week1-card-btn"
           aria-label="Dismiss Week-1 Survival Guide"
+          disabled={dismissing}
           onClick={() => void handleDismiss()}
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-surface-800 text-slate-600 dark:text-slate-300 shrink-0"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-surface-800 text-slate-600 dark:text-slate-300 shrink-0 disabled:opacity-50"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+        >
+          {errorMsg}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900/80 p-3 space-y-1">

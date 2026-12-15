@@ -6,12 +6,26 @@ export const CHROMA_MAX_FREQ_HZ = 1200;
 
 let cachedFft: FFT | null = null;
 let cachedHann: Float32Array | null = null;
+let cachedWindowed: Float32Array | null = null;
+let cachedComplexOut: number[] | null = null;
+let cachedMagnitudes: Float32Array | null = null;
+let cachedPeakChroma: Float64Array | null = null;
+let cachedBinChroma: Float64Array | null = null;
+let cachedNormPeak: Float64Array | null = null;
+let cachedNormBin: Float64Array | null = null;
+let cachedCombined: Float64Array | null = null;
 
 function getFftResources(): {
   fft: FFT;
   hann: Float32Array;
   windowed: Float32Array;
   complexOut: number[];
+  magnitudes: Float32Array;
+  peakChroma: Float64Array;
+  binChroma: Float64Array;
+  normPeak: Float64Array;
+  normBin: Float64Array;
+  combined: Float64Array;
 } {
   if (!cachedFft) {
     cachedFft = new FFT(CHROMA_FFT_SIZE);
@@ -23,12 +37,48 @@ function getFftResources(): {
         0.5 * (1 - Math.cos((2 * Math.PI * i) / (CHROMA_FFT_SIZE - 1)));
     }
   }
+  if (!cachedWindowed) {
+    cachedWindowed = new Float32Array(CHROMA_FFT_SIZE);
+  }
+  if (!cachedComplexOut) {
+    cachedComplexOut = cachedFft.createComplexArray();
+  }
+  if (!cachedMagnitudes) {
+    cachedMagnitudes = new Float32Array(CHROMA_FFT_SIZE >> 1);
+  }
+  if (!cachedPeakChroma) cachedPeakChroma = new Float64Array(12);
+  if (!cachedBinChroma) cachedBinChroma = new Float64Array(12);
+  if (!cachedNormPeak) cachedNormPeak = new Float64Array(12);
+  if (!cachedNormBin) cachedNormBin = new Float64Array(12);
+  if (!cachedCombined) cachedCombined = new Float64Array(12);
+
   return {
     fft: cachedFft,
     hann: cachedHann,
-    windowed: new Float32Array(CHROMA_FFT_SIZE),
-    complexOut: cachedFft.createComplexArray(),
+    windowed: cachedWindowed,
+    complexOut: cachedComplexOut,
+    magnitudes: cachedMagnitudes,
+    peakChroma: cachedPeakChroma,
+    binChroma: cachedBinChroma,
+    normPeak: cachedNormPeak,
+    normBin: cachedNormBin,
+    combined: cachedCombined,
   };
+}
+
+function l2NormalizeInto(src: Float64Array, dst: Float64Array): void {
+  let sumSq = 0;
+  for (let i = 0; i < 12; i++) {
+    sumSq += src[i] * src[i];
+  }
+  const norm = Math.sqrt(sumSq);
+  if (norm < 1e-9) {
+    dst.fill(0);
+    return;
+  }
+  for (let i = 0; i < 12; i++) {
+    dst[i] = src[i] / norm;
+  }
 }
 
 export function l2NormalizeVector(vec: number[]): number[] {
@@ -51,7 +101,18 @@ export function computeChromagram(
   samples: Float32Array,
   sampleRate = 44100
 ): number[] {
-  const { fft, hann, windowed, complexOut } = getFftResources();
+  const {
+    fft,
+    hann,
+    windowed,
+    complexOut,
+    magnitudes,
+    peakChroma,
+    binChroma,
+    normPeak,
+    normBin,
+    combined,
+  } = getFftResources();
   const len = Math.min(samples.length, CHROMA_FFT_SIZE);
 
   windowed.fill(0);
@@ -62,7 +123,7 @@ export function computeChromagram(
   fft.realTransform(complexOut, windowed);
 
   const halfBins = CHROMA_FFT_SIZE >> 1;
-  const magnitudes = new Float32Array(halfBins);
+  magnitudes.fill(0);
 
   const minBin = Math.max(
     1,
@@ -79,8 +140,8 @@ export function computeChromagram(
     magnitudes[k] = Math.hypot(re, im);
   }
 
-  const peakChroma = new Array<number>(12).fill(0);
-  const binChroma = new Array<number>(12).fill(0);
+  peakChroma.fill(0);
+  binChroma.fill(0);
 
   for (let k = minBin; k <= maxBin; k++) {
     const mag = magnitudes[k];
@@ -112,13 +173,23 @@ export function computeChromagram(
     }
   }
 
-  const normPeak = l2NormalizeVector(peakChroma);
-  const normBin = l2NormalizeVector(binChroma);
+  l2NormalizeInto(peakChroma, normPeak);
+  l2NormalizeInto(binChroma, normBin);
 
-  const combined = new Array<number>(12);
+  let sumSq = 0;
   for (let i = 0; i < 12; i++) {
-    combined[i] = 0.85 * normPeak[i] + 0.15 * normBin[i];
+    const val = 0.85 * normPeak[i] + 0.15 * normBin[i];
+    combined[i] = val;
+    sumSq += val * val;
   }
-
-  return l2NormalizeVector(combined);
+  const norm = Math.sqrt(sumSq);
+  const out = new Array<number>(12);
+  if (norm < 1e-9) {
+    out.fill(0);
+    return out;
+  }
+  for (let i = 0; i < 12; i++) {
+    out[i] = combined[i] / norm;
+  }
+  return out;
 }

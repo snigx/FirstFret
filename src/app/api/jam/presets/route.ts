@@ -28,109 +28,128 @@ const createPresetSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
-  const session = await getSessionAccount();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSessionAccount();
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const rawInstrument = req.nextUrl.searchParams.get("instrument")?.toUpperCase();
+    const instrumentFilter: InstrumentType | null =
+      rawInstrument === "GUITAR" || rawInstrument === "UKULELE"
+        ? (rawInstrument as InstrumentType)
+        : null;
+
+    const whereClause: Prisma.JamTrackPresetWhereInput = {
+      OR: [{ isPublic: true }, { userId: session.id }],
+      ...(instrumentFilter ? { instrument: instrumentFilter } : {}),
+    };
+
+    let presets = await prisma.jamTrackPreset.findMany({
+      where: whereClause,
+      orderBy: [{ isPublic: "desc" }, { createdAt: "asc" }],
+    });
+
+    // Fallback to in-memory seed defaults if DB wasn't re-seeded yet
+    if (presets.filter((p) => p.isPublic).length === 0) {
+      const filteredDefaults = DEFAULT_JAM_PRESETS.filter(
+        (p) => !instrumentFilter || p.instrument === instrumentFilter
+      ).map((p) => ({
+        ...p,
+        userId: null,
+        createdAt: new Date(),
+      }));
+      presets = [...filteredDefaults, ...presets] as typeof presets;
+    }
+
+    return NextResponse.json({
+      presets: presets.map((p) => ({
+        id: p.id,
+        userId: p.userId,
+        title: p.title,
+        style: p.style as JamStyle,
+        instrument: p.instrument,
+        bpm: p.bpm,
+        timeSignature: p.timeSignature,
+        progressionJson: p.progressionJson as unknown as JamProgressionEntry[],
+        isPublic: p.isPublic,
+      })),
+    });
+  } catch (err) {
+    console.error("Failed to fetch jam presets:", err);
+    return NextResponse.json(
+      { error: "Unable to load jam presets." },
+      { status: 500 }
+    );
   }
-
-  const instrumentParam = req.nextUrl.searchParams.get("instrument");
-  const whereClause: Prisma.JamTrackPresetWhereInput = {
-    OR: [{ isPublic: true }, { userId: session.id }],
-    ...(instrumentParam === "GUITAR" || instrumentParam === "UKULELE"
-      ? { instrument: instrumentParam as InstrumentType }
-      : {}),
-  };
-
-  let presets = await prisma.jamTrackPreset.findMany({
-    where: whereClause,
-    orderBy: [{ isPublic: "desc" }, { createdAt: "asc" }],
-  });
-
-  // Fallback to in-memory seed defaults if DB wasn't re-seeded yet
-  if (presets.filter((p) => p.isPublic).length === 0) {
-    const filteredDefaults = DEFAULT_JAM_PRESETS.filter(
-      (p) => !instrumentParam || p.instrument === instrumentParam
-    ).map((p) => ({
-      ...p,
-      userId: null,
-      createdAt: new Date(),
-    }));
-    presets = [...filteredDefaults, ...presets] as typeof presets;
-  }
-
-  return NextResponse.json({
-    presets: presets.map((p) => ({
-      id: p.id,
-      userId: p.userId,
-      title: p.title,
-      style: p.style as JamStyle,
-      instrument: p.instrument,
-      bpm: p.bpm,
-      timeSignature: p.timeSignature,
-      progressionJson: p.progressionJson as unknown as JamProgressionEntry[],
-      isPublic: p.isPublic,
-    })),
-  });
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getSessionAccount();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  let body: unknown;
   try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
-  }
+    const session = await getSessionAccount();
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
-  const parsed = createPresetSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Invalid jam preset parameters." },
-      { status: 400 }
-    );
-  }
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+    }
 
-  const userCount = await prisma.jamTrackPreset.count({
-    where: { userId: session.id },
-  });
-  if (userCount >= 40) {
-    return NextResponse.json(
-      { error: "Preset limit reached (max 40 custom jam charts)." },
-      { status: 429 }
-    );
-  }
+    const parsed = createPresetSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid jam preset parameters." },
+        { status: 400 }
+      );
+    }
 
-  const created = await prisma.jamTrackPreset.create({
-    data: {
-      userId: session.id,
-      title: parsed.data.title,
-      style: parsed.data.style,
-      instrument: parsed.data.instrument as InstrumentType,
-      bpm: parsed.data.bpm,
-      timeSignature: parsed.data.timeSignature,
-      progressionJson: parsed.data.progressionJson as unknown as Prisma.InputJsonValue,
-      isPublic: false,
-    },
-  });
+    const userCount = await prisma.jamTrackPreset.count({
+      where: { userId: session.id },
+    });
+    if (userCount >= 40) {
+      return NextResponse.json(
+        { error: "Preset limit reached (max 40 custom jam charts)." },
+        { status: 429 }
+      );
+    }
 
-  return NextResponse.json(
-    {
-      preset: {
-        id: created.id,
-        userId: created.userId,
-        title: created.title,
-        style: created.style as JamStyle,
-        instrument: created.instrument,
-        bpm: created.bpm,
-        timeSignature: created.timeSignature,
-        progressionJson: created.progressionJson as unknown as JamProgressionEntry[],
-        isPublic: created.isPublic,
+    const created = await prisma.jamTrackPreset.create({
+      data: {
+        userId: session.id,
+        title: parsed.data.title,
+        style: parsed.data.style,
+        instrument: parsed.data.instrument as InstrumentType,
+        bpm: parsed.data.bpm,
+        timeSignature: parsed.data.timeSignature,
+        progressionJson: parsed.data.progressionJson as unknown as Prisma.InputJsonValue,
+        isPublic: false,
       },
-    },
-    { status: 201 }
-  );
+    });
+
+    return NextResponse.json(
+      {
+        preset: {
+          id: created.id,
+          userId: created.userId,
+          title: created.title,
+          style: created.style as JamStyle,
+          instrument: created.instrument,
+          bpm: created.bpm,
+          timeSignature: created.timeSignature,
+          progressionJson: created.progressionJson as unknown as JamProgressionEntry[],
+          isPublic: created.isPublic,
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    console.error("Failed to create jam preset:", err);
+    return NextResponse.json(
+      { error: "Unable to save jam preset." },
+      { status: 500 }
+    );
+  }
 }

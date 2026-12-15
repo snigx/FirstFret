@@ -54,6 +54,23 @@ export interface DailyRoutinePlan {
   blocks: DailyRoutineBlock[];
 }
 
+export const OMC_PRESET_PAIRS: Record<InstrumentKey, string[][]> = {
+  GUITAR: [
+    ["Em", "A"],
+    ["G", "C"],
+    ["D", "A"],
+    ["C", "F"],
+    ["G", "D", "Em", "C"],
+  ],
+  UKULELE: [
+    ["C", "F"],
+    ["C", "Am"],
+    ["F", "G7"],
+    ["F", "Bb"],
+    ["C", "Am", "F", "G7"],
+  ],
+};
+
 const DEFAULT_OMC_PAIRS: Record<
   InstrumentKey,
   Record<DifficultyLevel, string[][]>

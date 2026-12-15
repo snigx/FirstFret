@@ -6,28 +6,24 @@ import { prisma } from "@/lib/prisma";
 import { createSignedJournalUpload } from "@/lib/journal-local-storage";
 import {
   checkJournalQuota,
+  isAllowedJournalMimeType,
   JOURNAL_MAX_BYTES,
   JOURNAL_MAX_CLIPS,
   JOURNAL_MAX_DURATION_SEC,
 } from "@/core/journal/quota";
 
-const uploadUrlSchema = z.object({
-  instrument: z.enum(["GUITAR", "UKULELE"]).optional(),
-  mediaType: z.enum(["AUDIO", "VIDEO"]).default("AUDIO"),
-  mimeType: z
-    .string()
-    .trim()
-    .min(3)
-    .max(80)
-    .refine(
-      (m) =>
-        m.startsWith("audio/") ||
-        m.startsWith("video/"),
-      "Unsupported media MIME type"
-    ),
-  sizeBytes: z.number().int().min(1).max(JOURNAL_MAX_BYTES),
-  durationSeconds: z.number().int().min(1).max(JOURNAL_MAX_DURATION_SEC),
-});
+const uploadUrlSchema = z
+  .object({
+    instrument: z.enum(["GUITAR", "UKULELE"]).optional(),
+    mediaType: z.enum(["AUDIO", "VIDEO"]).default("AUDIO"),
+    mimeType: z.string().trim().min(3).max(80),
+    sizeBytes: z.number().int().min(1).max(JOURNAL_MAX_BYTES),
+    durationSeconds: z.number().int().min(1).max(JOURNAL_MAX_DURATION_SEC),
+  })
+  .refine(
+    (data) => isAllowedJournalMimeType(data.mimeType, data.mediaType),
+    "Unsupported media MIME type"
+  );
 
 function inferExtension(mimeType: string, mediaType: "AUDIO" | "VIDEO"): string {
   if (mimeType.includes("mp4")) return mediaType === "AUDIO" ? "m4a" : "mp4";

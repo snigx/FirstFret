@@ -123,6 +123,8 @@ model UserLessonProgress {
   lastAccessedAt DateTime          @default(now())
 
   @@unique([profileId, lessonId])
+  @@index([profileId, completed])
+  @@index([lessonId])
 }
 
 model KnownChord {
@@ -156,6 +158,8 @@ model PracticeSession {
   durationSeconds Int
   blocksCompleted Json           // Array of { type, title, durationSeconds, accuracyPct? }
   completedAt     DateTime       @default(now())
+
+  @@index([userId, completedAt(sort: Desc)])
 }
 
 model DrillRecord {
@@ -169,6 +173,9 @@ model DrillRecord {
   bpm         Int?
   accuracyPct Float?
   recordedAt  DateTime       @default(now())
+
+  @@index([userId, instrument, recordedAt(sort: Desc)])
+  @@index([userId, instrument, drillType, targetKey, recordedAt(sort: Desc)])
 }
 
 model Song {
@@ -190,6 +197,9 @@ model Song {
   createdByUserId  String?
   createdBy        User?              @relation("UserCustomSongs", fields: [createdByUserId], references: [id], onDelete: Cascade)
   userProgress     UserSongProgress[]
+
+  @@index([isPublic, instrument])
+  @@index([createdByUserId, instrument])
 }
 
 model UserSongProgress {
@@ -204,6 +214,7 @@ model UserSongProgress {
   lastPlayedAt     DateTime          @default(now())
 
   @@unique([profileId, songId])
+  @@index([songId])
 }
 
 model EarTrainingScore {
@@ -215,6 +226,8 @@ model EarTrainingScore {
   correct    Int
   total      Int
   recordedAt DateTime       @default(now())
+
+  @@index([userId, instrument, recordedAt(sort: Desc)])
 }
 
 model JournalEntry {
@@ -234,6 +247,7 @@ model JournalEntry {
   createdAt       DateTime       @default(now())
 
   @@index([userId, instrument, createdAt])
+  @@index([userId, createdAt(sort: Desc)])
 }
 
 model SrsCard {
@@ -271,4 +285,5 @@ model JamTrackPreset {
   createdAt       DateTime       @default(now())
 
   @@index([instrument, isPublic])
+  @@index([userId])
 }

@@ -39,9 +39,9 @@ import {
 import { getTimeSignatureSpec, type TimeSignature } from "@/core/metronome";
 import type { InstrumentKey } from "@/core/tunings/presets";
 import { MetronomeEngine } from "@/audio/metronome-engine";
+import { registerAudioStopper, stopOtherAudio } from "@/audio/audio-coordinator";
 import { playChordFrequencies } from "@/audio/sound-engine";
 import { useAppStore } from "@/store/useAppStore";
-import { useMetronomeStore } from "@/store/useMetronomeStore";
 import { ChordDiagram } from "./ChordDiagram";
 
 interface SongPlayerClientProps {
@@ -105,6 +105,8 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
   const [riffState, setRiffState] = useState<RiffRepeaterState>(() =>
     createRiffRepeaterState({}, false)
   );
+  const riffStateRef = useRef(riffState);
+  riffStateRef.current = riffState;
 
   useEffect(() => {
     setHydrated(true);
@@ -195,6 +197,15 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
     setCountInBeat(0);
   }, []);
 
+  useEffect(() => {
+    const unregister = registerAudioStopper("song-player", stopPlayback);
+    return () => {
+      unregister();
+      engineRef.current?.destroy();
+      engineRef.current = null;
+    };
+  }, [stopPlayback]);
+
   const syncUiFromPlaybackState = useCallback((st: SongPlaybackState) => {
     setWaitingForBarAdvance(st.waitingForBarAdvance);
     setIsCountingIn(st.phase === "count-in" && !st.waitingForBarAdvance);
@@ -205,8 +216,8 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
   }, []);
 
   const runEngineFromCurrentState = useCallback(async () => {
-    // Pause global Metronome Dock so two Web Audio schedulers never collide
-    useMetronomeStore.getState().stop();
+    // Pause global Metronome Dock and other page players so Web Audio schedulers never collide
+    stopOtherAudio("song-player");
 
     const engine = getDedicatedEngine();
     engine.setVisualCallback((ev) => {
@@ -373,34 +384,34 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
   const prevLoopCountForRiffRef = useRef(loopIterations);
   const applyRiffLoopOutcome = useCallback(
     (clean: boolean) => {
-      setRiffState((prev) => {
-        if (!prev.enabled) return prev;
-        const next = recordRiffLoopPass(prev, { clean });
-        setTempoPct(next.currentTempoPct);
-        const achievedRatio = computeRiffRepeaterMasteryRatio(next);
-        void fetch("/api/srs/review", {
+      const prev = riffStateRef.current;
+      if (!prev.enabled) return;
+      const next = recordRiffLoopPass(prev, { clean });
+      riffStateRef.current = next;
+      setRiffState(next);
+      setTempoPct(next.currentTempoPct);
+      const achievedRatio = computeRiffRepeaterMasteryRatio(next);
+      void fetch("/api/srs/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instrument: song.instrument,
+          cardType: "SONG",
+          itemKey: song.id,
+          displayName: `Song: ${doc.title}`,
+          achievedTempoPct: achievedRatio,
+        }),
+      }).catch(() => {});
+      if (next.lastStepDirection === "up") {
+        void fetch(`/api/songs/${song.id}/progress`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            instrument: song.instrument,
-            cardType: "SONG",
-            itemKey: song.id,
-            displayName: `Song: ${doc.title}`,
-            achievedTempoPct: achievedRatio,
+            tempoPct: next.currentTempoPct,
+            incrementPlay: false,
           }),
         }).catch(() => {});
-        if (next.lastStepDirection === "up") {
-          void fetch(`/api/songs/${song.id}/progress`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              tempoPct: next.currentTempoPct,
-              incrementPlay: false,
-            }),
-          }).catch(() => {});
-        }
-        return next;
-      });
+      }
     },
     [song.id, song.instrument, doc.title]
   );
@@ -430,7 +441,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
         <div>
           <Link
             href="/songs"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-400 hover:underline min-h-[44px]"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-400 hover:underline min-h-[44px]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Song Library</span>
@@ -438,7 +449,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
             {doc.title}
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             {doc.artist} · {effectiveBpm} BPM ({tempoPct}%) · {timeSig} ·{" "}
             {transposeSemitones === 0
               ? `Capo ${song.capo}`
@@ -526,7 +537,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
       {substitutions.length > 0 && (
         <div
           data-testid="simplification-summary"
-          className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300 flex flex-wrap items-center gap-2"
+          className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-300 flex flex-wrap items-center gap-2"
         >
           <span className="font-semibold uppercase tracking-wider">
             {simplificationMode === "easy" ? "Easy Chords:" : "Standard Chords:"}
@@ -546,7 +557,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold">
             <span>Tempo Slow-Downer</span>
-            <span data-testid="tempo-pct-label" className="text-brand-400">
+            <span data-testid="tempo-pct-label" className="text-brand-700 dark:text-brand-400">
               {tempoPct}% ({effectiveBpm} BPM)
             </span>
           </div>
@@ -569,7 +580,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
               step={5}
               value={tempoPct}
               onChange={(e) => setTempoPct(Number(e.target.value))}
-              className="w-full accent-brand-500"
+              className="w-full min-h-[44px] accent-brand-500"
             />
             <button
               type="button"
@@ -586,7 +597,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold">
             <span>Transpose / Capo Key</span>
-            <span className="text-brand-400">
+            <span className="text-brand-700 dark:text-brand-400">
               {transposeSemitones > 0
                 ? `+${transposeSemitones}`
                 : transposeSemitones}{" "}
@@ -612,7 +623,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
               step={1}
               value={transposeSemitones}
               onChange={(e) => setTransposeSemitones(Number(e.target.value))}
-              className="w-full accent-brand-500"
+              className="w-full min-h-[44px] accent-brand-500"
             />
             <button
               type="button"
@@ -629,7 +640,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold">
             <span>A-B Section Looper (1-bar count-in)</span>
-            <span className="text-emerald-400">
+            <span className="text-emerald-700 dark:text-emerald-400">
               {loopEnabled
                 ? `Bars ${loopStartBar}–${clampedLoopEnd} (${loopIterations}x)`
                 : "Off"}
@@ -671,7 +682,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
               onClick={() => setLoopEnabled((v) => !v)}
               className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
                 loopEnabled
-                  ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+                  ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                   : "border-slate-300 dark:border-slate-700"
               }`}
             >
@@ -700,7 +711,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
               }}
               className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold ${
                 riffState.enabled
-                  ? "border-brand-500 bg-brand-500/15 text-brand-400"
+                  ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
                   : "border-slate-300 dark:border-slate-700"
               }`}
             >
@@ -717,11 +728,11 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
           className="rounded-2xl border border-brand-500/35 bg-brand-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
         >
           <div className="space-y-1">
-            <div className="font-bold text-sm text-brand-300">
+            <div className="font-bold text-sm text-brand-800 dark:text-brand-300">
               Riff Repeater · {riffState.currentTempoPct}% → {riffState.targetTempoPct}% · Clean Streak{" "}
               {riffState.cleanStreak}/{riffState.cleanPassesRequired}
             </div>
-            <p data-testid="riff-feedback" className="text-slate-300">
+            <p data-testid="riff-feedback" className="text-slate-700 dark:text-slate-300">
               {riffState.lastFeedback}
             </p>
           </div>
@@ -738,7 +749,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
               type="button"
               data-testid="riff-miss-pass-btn"
               onClick={() => applyRiffLoopOutcome(false)}
-              className="min-h-[44px] px-4 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-200 font-semibold text-xs"
+              className="min-h-[44px] px-4 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200 font-semibold text-xs"
             >
               Log Missed Pass
             </button>
@@ -749,7 +760,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
       {/* Synchronized Strumming Pattern Strip */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
             Strum ({song.strummingPattern}):
           </span>
           <div className="flex items-center gap-1.5">
@@ -762,8 +773,8 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
                     active
                       ? "border-brand-500 bg-brand-500 text-white scale-110"
                       : tok.kind === "chuck"
-                        ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                        : "border-slate-700 bg-surface-800 text-slate-200"
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                        : "border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-surface-800 text-slate-800 dark:text-slate-200"
                   }`}
                   title={tok.kind === "chuck" ? "Chuck / Percussive Mute" : tok.kind}
                 >
@@ -798,10 +809,10 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
             data-testid="active-bar-indicator"
             className={`px-3.5 py-1.5 rounded-full text-xs font-bold ${
               isCountingIn
-                ? "bg-amber-500/20 text-amber-300"
+                ? "bg-amber-500/20 text-amber-900 dark:text-amber-300"
                 : waitingForBarAdvance
-                  ? "bg-amber-500/20 text-amber-300"
-                  : "bg-brand-500/15 text-brand-400"
+                  ? "bg-amber-500/20 text-amber-900 dark:text-amber-300"
+                  : "bg-brand-500/15 text-brand-700 dark:text-brand-400"
             }`}
           >
             {isCountingIn
@@ -848,7 +859,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
             </div>
 
             {safeBars.length === 0 ? (
-              <div className="rounded-xl border border-slate-700 bg-surface-800/50 p-4 text-xs text-slate-400">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-surface-800/50 p-4 text-xs text-slate-600 dark:text-slate-400">
                 No chord bars found in this ChordPro chart yet.
               </div>
             ) : (
@@ -890,14 +901,14 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
                           : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/50"
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
                       <span>Bar {bar.barNumber}</span>
                       <span className="truncate max-w-[70px]">{bar.section}</span>
                     </div>
-                    <div className="text-lg font-extrabold text-brand-400 mt-0.5">
+                    <div className="text-lg font-extrabold text-brand-700 dark:text-brand-400 mt-0.5">
                       {bar.chord}
                     </div>
-                    <div className="text-[11px] text-slate-300 truncate">
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
                       {bar.lyricPreview || "..."}
                     </div>
                   </button>
@@ -911,7 +922,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
           <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 space-y-5">
             {safeSections.map((section, sIdx) => (
               <div key={`${section.name}-${sIdx}`} className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-brand-400">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400">
                   {section.name}
                 </h3>
                 <div className="space-y-3">
@@ -923,7 +934,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
                       {line.tokens.map((tok, tIdx) => (
                         <span key={tIdx} className="inline-flex flex-col">
                           {tok.chord && (
-                            <span className="text-xs font-extrabold text-brand-400 font-mono">
+                            <span className="text-xs font-extrabold text-brand-700 dark:text-brand-400 font-mono">
                               {tok.chord}
                             </span>
                           )}
@@ -944,7 +955,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
         <aside className="space-y-4 lg:sticky lg:top-6">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold uppercase tracking-wider text-brand-400">
+              <div className="text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-400">
                 Active Chord ({activeBar?.chord ?? "C"})
               </div>
               {activeVoicing && (
@@ -959,7 +970,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
                   }
                   className="min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-brand-500 text-xs font-semibold flex items-center gap-1.5"
                 >
-                  <Volume2 className="h-4 w-4 text-brand-400" />
+                  <Volume2 className="h-4 w-4 text-brand-700 dark:text-brand-400" />
                   <span>Hear Chord</span>
                 </button>
               )}
@@ -975,7 +986,7 @@ export function SongPlayerClient({ song }: SongPlayerClientProps) {
 
           {nextVoicing && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-4 space-y-2 opacity-90">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                 Up Next: {nextBar?.chord}
               </div>
               <ChordDiagram

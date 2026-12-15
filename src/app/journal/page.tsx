@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSessionAccount } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getJournalSignedPlaybackUrl } from "@/lib/journal-local-storage";
+import { getJournalSignedPlaybackUrls } from "@/lib/journal-local-storage";
 import {
   getNextMilestoneSuggestion,
   JOURNAL_MAX_BYTES,
@@ -20,25 +20,20 @@ export default async function JournalPage() {
   }
 
   const activeInstrument = user.settings.activeInstrument;
-  const [rawEntries, aggregate] = await Promise.all([
-    prisma.journalEntry.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.journalEntry.aggregate({
-      where: { userId: user.id },
-      _count: { id: true },
-      _sum: { sizeBytes: true },
-    }),
-  ]);
+  const rawEntries = await prisma.journalEntry.findMany({
+    where: { userId: user.id },
+    orderBy: { createdAt: "desc" },
+  });
 
-  const initialEntries = await Promise.all(
-    rawEntries.map(async (e) => ({
-      ...e,
-      createdAt: e.createdAt.toISOString(),
-      playbackUrl: await getJournalSignedPlaybackUrl(e.storagePath, e.id),
-    }))
-  );
+  const urlMap = await getJournalSignedPlaybackUrls(rawEntries);
+  const initialEntries = rawEntries.map((e) => ({
+    ...e,
+    createdAt: e.createdAt.toISOString(),
+    playbackUrl: urlMap.get(e.id) ?? `/api/journal/file/${e.id}`,
+  }));
+
+  const usedClips = rawEntries.length;
+  const usedBytes = rawEntries.reduce((sum, e) => sum + e.sizeBytes, 0);
 
   const suggested = getNextMilestoneSuggestion(
     user.createdAt,
@@ -62,8 +57,8 @@ export default async function JournalPage() {
         initialInstrument={activeInstrument}
         initialEntries={initialEntries}
         initialQuota={{
-          usedClips: aggregate._count.id,
-          usedBytes: aggregate._sum.sizeBytes ?? 0,
+          usedClips,
+          usedBytes,
           maxClips: JOURNAL_MAX_CLIPS,
           maxBytes: JOURNAL_MAX_BYTES,
         }}

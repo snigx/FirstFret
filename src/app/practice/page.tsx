@@ -1,9 +1,11 @@
 import { redirect } from "next/navigation";
 import { getCurrentSessionUser } from "@/lib/auth";
-import { getCachedPublicSongs } from "@/lib/catalog-cache";
+import { getCachedPublicSongSummaries } from "@/lib/catalog-cache";
+import { ensureInstrumentProfile } from "@/lib/instrument-profile";
+import { loadAnnotatedSrsQueue } from "@/lib/srs-queue";
 import { prisma } from "@/lib/prisma";
 import { getDefaultTuningId } from "@/core/tunings/presets";
-import { generateDailyRoutine } from "@/core/practice/routine";
+import { OMC_PRESET_PAIRS, generateDailyRoutine } from "@/core/practice/routine";
 import { AppShell } from "@/components/AppShell";
 import { PracticeClient } from "@/components/PracticeClient";
 
@@ -12,7 +14,11 @@ export default async function PracticePage({
 }: {
   searchParams: Promise<{ tab?: string; chords?: string }>;
 }) {
-  const user = await getCurrentSessionUser();
+  const [user, publicSongs, sp] = await Promise.all([
+    getCurrentSessionUser(),
+    getCachedPublicSongSummaries(),
+    searchParams,
+  ]);
   if (!user) {
     redirect("/login");
   }
@@ -20,7 +26,6 @@ export default async function PracticePage({
     redirect("/onboarding");
   }
 
-  const sp = await searchParams;
   const activeInstrument = user.settings.activeInstrument;
   const guitarProfile = user.instrumentProfiles.find(
     (p) => p.instrument === "GUITAR"
@@ -40,9 +45,30 @@ export default async function PracticePage({
     activeInstrument === "GUITAR" ? guitarProfile : ukuleleProfile;
 
   const initialTuningId = initialTuningsByInstrument[activeInstrument];
+  const initialTab =
+    sp.tab === "omc" ||
+    sp.tab === "chord-perfect" ||
+    sp.tab === "scale-runner" ||
+    sp.tab === "rhythm" ||
+    sp.tab === "chord-chroma"
+      ? sp.tab
+      : "routine";
+  const initialChords = sp.chords
+    ? sp.chords.split(",").map((s) => s.trim()).filter(Boolean)
+    : undefined;
+  const initialOmcTargetKey = (
+    initialChords && initialChords.length >= 2
+      ? initialChords
+      : OMC_PRESET_PAIRS[activeInstrument][0]
+  ).join("-");
 
-  const [publicSongs, customSongs] = await Promise.all([
-    getCachedPublicSongs(),
+  const ensuredProfile = await ensureInstrumentProfile(
+    user.id,
+    activeInstrument,
+    user.instrumentProfiles
+  );
+
+  const [customSongs, srsQueue, initialOmcRows] = await Promise.all([
     prisma.song.findMany({
       where: {
         instrument: activeInstrument,
@@ -61,6 +87,17 @@ export default async function PracticePage({
         isPublic: true,
       },
     }),
+    loadAnnotatedSrsQueue(ensuredProfile.id, activeInstrument),
+    prisma.drillRecord.findMany({
+      where: {
+        userId: user.id,
+        instrument: activeInstrument,
+        drillType: "OMC",
+        targetKey: initialOmcTargetKey,
+      },
+      orderBy: { recordedAt: "desc" },
+      take: 25,
+    }),
   ]);
   const songs = [
     ...customSongs,
@@ -75,23 +112,38 @@ export default async function PracticePage({
     songs,
     durationMinutes:
       user.settings.dailyGoalMinutes === 10 ||
-      user.settings.dailyGoalMinutes === 20 ||
-      user.settings.dailyGoalMinutes === 30
+        user.settings.dailyGoalMinutes === 20 ||
+        user.settings.dailyGoalMinutes === 30
         ? user.settings.dailyGoalMinutes
         : 15,
+    dueSrsReviews: srsQueue.dueCards,
   });
 
-  const initialTab =
-    sp.tab === "omc" ||
-    sp.tab === "chord-perfect" ||
-    sp.tab === "scale-runner" ||
-    sp.tab === "rhythm" ||
-    sp.tab === "chord-chroma"
-      ? sp.tab
-      : "routine";
-  const initialChords = sp.chords
-    ? sp.chords.split(",").map((s) => s.trim()).filter(Boolean)
-    : undefined;
+  const initialSrsCards = (
+    srsQueue.dueCards.length > 0
+      ? srsQueue.dueCards
+      : srsQueue.allCards.slice(0, 4)
+  ).map((c) => ({
+    id: c.id,
+    cardType: c.cardType as "CHORD_PAIR" | "SCALE" | "SONG" | "RHYTHM",
+    itemKey: c.itemKey,
+    displayName: c.displayName,
+    dueAt: c.dueAt.toISOString(),
+    scheduledDays: c.scheduledDays,
+    reps: c.reps,
+    isDue: c.isDue,
+    retrievabilityPct: c.retrievabilityPct,
+  }));
+
+  const initialOmcHistory = initialOmcRows.map((r) => ({
+    id: r.id,
+    score: r.score,
+    recordedAt: r.recordedAt.toISOString(),
+  }));
+  const initialOmcBest = initialOmcRows.reduce(
+    (max, r) => (r.score > max ? r.score : max),
+    0
+  );
 
   return (
     <AppShell
@@ -119,6 +171,10 @@ export default async function PracticePage({
         initialTab={initialTab}
         initialChords={initialChords}
         initialZenMode={user.settings.zenMode}
+        initialSrsCards={initialSrsCards}
+        initialSrsAvgRetention={srsQueue.averageRetrievabilityPct}
+        initialOmcHistory={initialOmcHistory}
+        initialOmcBest={initialOmcBest}
       />
     </AppShell>
   );

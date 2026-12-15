@@ -52,11 +52,11 @@ export function HeadstockSvg({
         type="button"
         data-testid={`peg-string-${spec.stringNumber}`}
         onClick={() => onPegClick(spec)}
-        className={`relative min-h-[46px] min-w-[82px] sm:min-w-[92px] px-2.5 py-1.5 rounded-xl border text-left transition-all flex items-center justify-between gap-1.5 ${
+        className={`relative min-h-[46px] min-w-[74px] sm:min-w-[92px] px-2 sm:px-2.5 py-1.5 rounded-xl border text-left transition-all flex items-center justify-between gap-1.5 ${
           isTuned
-            ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+            ? "border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
             : isActive || isLocked
-              ? "border-brand-500 bg-brand-500/20 text-white shadow-[0_0_12px_rgba(249,115,22,0.28)]"
+              ? "border-brand-500 bg-brand-500/20 text-brand-800 dark:text-white shadow-[0_0_12px_rgba(249,115,22,0.28)]"
               : "border-slate-300 dark:border-slate-700 bg-white dark:bg-surface-800 hover:border-brand-400"
         } ${side === "right" ? "flex-row-reverse text-right" : ""}`}
       >
@@ -68,9 +68,9 @@ export function HeadstockSvg({
           <span className="sr-only"> — play reference tone</span>
         </div>
         {isTuned ? (
-          <Check className="h-4 w-4 text-emerald-400 shrink-0" />
+          <Check className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
         ) : (
-          <Volume2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+          <Volume2 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
         )}
       </button>
     );
@@ -98,7 +98,7 @@ export function HeadstockSvg({
               type="button"
               data-testid="locked-string-chip"
               onClick={onUnlockString}
-              className="min-h-[44px] px-3 rounded-xl border border-brand-500/40 bg-brand-500/15 text-brand-300 text-xs font-semibold flex items-center gap-1.5"
+              className="min-h-[44px] px-3 rounded-xl border border-brand-500/40 bg-brand-500/15 text-brand-800 dark:text-brand-300 text-xs font-semibold flex items-center gap-1.5"
             >
               <span>Locked: {lockedSpec.note}</span>
               <X className="h-3.5 w-3.5" />
@@ -119,7 +119,7 @@ export function HeadstockSvg({
                   className={`min-h-[44px] min-w-[44px] px-2.5 rounded-lg text-[11px] font-bold transition-colors ${
                     guitarLayout === layout
                       ? "bg-brand-500 text-white"
-                      : "text-slate-500 dark:text-slate-300"
+                      : "text-slate-700 dark:text-slate-300"
                   }`}
                 >
                   {layout}
@@ -131,7 +131,7 @@ export function HeadstockSvg({
       </div>
 
       {/* Symmetric Pegs & SVG Headstock Body */}
-      <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3 py-1">
+      <div className="flex-1 flex items-center justify-center gap-1.5 sm:gap-3 py-1">
         {/* Left tuning pegs */}
         <div
           className={`flex flex-col ${
@@ -146,7 +146,7 @@ export function HeadstockSvg({
           viewBox={isGuitar ? "0 0 110 220" : "0 0 100 170"}
           className={
             isGuitar
-              ? "w-24 sm:w-28 h-60 shrink-0"
+              ? "w-20 sm:w-28 h-56 sm:h-60 shrink-0"
               : "w-20 sm:w-24 h-44 shrink-0"
           }
           aria-hidden="true"

@@ -31,9 +31,11 @@ export default function SignupPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
       if (!res.ok) {
-        setError(data.error || "Sign up failed.");
+        setError(data?.error || "Sign up failed.");
         setLoading(false);
         return;
       }

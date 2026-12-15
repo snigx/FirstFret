@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -17,7 +17,6 @@ import type { DifficultyLevel, InstrumentKey } from "@/core/tunings/presets";
 import { useAppStore } from "@/store/useAppStore";
 
 export interface SongLibraryItem extends PlayableSongCandidate {
-  chordProContent: string;
   isPublic: boolean;
 }
 
@@ -115,8 +114,18 @@ export function SongsClient({
     ? filteredResult.playable
     : filteredResult.allAnnotated;
 
+  useEffect(() => {
+    if (!importOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setImportOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [importOpen]);
+
   async function handleCustomImport(e: React.FormEvent) {
     e.preventDefault();
+    if (importing) return;
     setImporting(true);
     setImportError(null);
     try {
@@ -128,14 +137,17 @@ export function SongsClient({
           chordProContent: customContent,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setImportError(data.error || "Could not import song.");
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+        song?: SongLibraryItem;
+      } | null;
+      if (!res.ok || !data?.song) {
+        setImportError(data?.error || "Could not import song.");
         return;
       }
       setSongsState((prev) => ({
         ...prev,
-        [instrument]: [data.song, ...prev[instrument]],
+        [instrument]: [data.song!, ...prev[instrument]],
       }));
       setImportOpen(false);
     } catch {
@@ -168,7 +180,7 @@ export function SongsClient({
             data-testid="open-local-looper-link"
             className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-brand-500 text-sm font-semibold flex items-center gap-2"
           >
-            <Music className="h-4 w-4 text-brand-400" />
+            <Music className="h-4 w-4 text-brand-700 dark:text-brand-400" />
             <span>Local MP3 Slow-Downer</span>
           </Link>
 
@@ -187,8 +199,10 @@ export function SongsClient({
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="h-4 w-4 text-slate-500 dark:text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
+              id="songs-search-input"
+              name="search"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -199,6 +213,8 @@ export function SongsClient({
           </div>
 
           <select
+            id="songs-level-select"
+            name="level"
             aria-label="Song Difficulty Level"
             value={levelFilter}
             onChange={(e) =>
@@ -215,6 +231,8 @@ export function SongsClient({
 
           {instrument === "UKULELE" && (
             <select
+              id="songs-ukulele-type-select"
+              name="ukuleleType"
               aria-label="Ukulele Tuning Tag"
               value={ukeTypeFilter}
               onChange={(e) =>
@@ -238,7 +256,7 @@ export function SongsClient({
             aria-pressed={playableOnly}
             onClick={() => setPlayableOnly((v) => !v)}
             className={`min-h-[44px] px-4 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${playableOnly
-              ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+              ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
               : "border-slate-300 dark:border-slate-700"
               }`}
           >
@@ -253,8 +271,8 @@ export function SongsClient({
             aria-pressed={allowEasyChords}
             onClick={() => setAllowEasyChords((v) => !v)}
             className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold transition-colors ${allowEasyChords
-              ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
-              : "border-slate-300 dark:border-slate-700 text-slate-400"
+              ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+              : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400"
               }`}
           >
             {allowEasyChords
@@ -267,9 +285,9 @@ export function SongsClient({
       {/* Main Song Cards */}
       {visibleItems.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 text-center space-y-2">
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             No exact matches yet with your current filter. Mark more chords as known in{" "}
-            <Link href="/chords" className="text-brand-400 hover:underline">
+            <Link href="/chords" className="text-brand-700 dark:text-brand-400 hover:underline">
               Chord Library
             </Link>{" "}
             or complete Day-1 lessons!
@@ -286,26 +304,26 @@ export function SongsClient({
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="px-2.5 py-0.5 rounded-full bg-brand-500/15 text-brand-400 font-semibold capitalize">
+                  <span className="px-2.5 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-400 font-semibold capitalize">
                     {song.level.toLowerCase()}
                     {song.ukuleleType ? ` · ${song.ukuleleType.replace("_", "-")}` : ""}
                   </span>
-                  <span className="text-slate-400">
+                  <span className="text-slate-600 dark:text-slate-400">
                     {song.bpm} BPM · {song.timeSignature}
                   </span>
                 </div>
 
-                <h2 className="font-bold text-base group-hover:text-brand-400 transition-colors">
+                <h2 className="font-bold text-base group-hover:text-brand-700 dark:group-hover:text-brand-400 transition-colors">
                   {song.title}
                 </h2>
-                <p className="text-xs text-slate-400">{song.artist}</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400">{song.artist}</p>
 
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {song.requiredChords.map((c) => (
                     <span
                       key={c}
                       className={`px-2 py-0.5 rounded text-xs font-mono ${missingChords.includes(c)
-                        ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                        ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30"
                         : "bg-slate-200 dark:bg-surface-800"
                         }`}
                     >
@@ -317,23 +335,23 @@ export function SongsClient({
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
                 {playability === "playable" ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     Playable Now
                   </span>
                 ) : playability === "one_away" ? (
-                  <span className="inline-flex items-center gap-1 text-amber-400 font-semibold">
+                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-semibold">
                     <Music className="h-3.5 w-3.5" />
                     1 Chord Away ({missingChords[0]})
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-slate-400">
+                  <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400">
                     <Lock className="h-3.5 w-3.5" />
                     Needs {missingChords.length} chords
                   </span>
                 )}
 
-                <span className="inline-flex items-center gap-1 font-semibold text-brand-400">
+                <span className="inline-flex items-center gap-1 font-semibold text-brand-700 dark:text-brand-400">
                   Play <ArrowRight className="h-3.5 w-3.5" />
                 </span>
               </div>
@@ -348,24 +366,24 @@ export function SongsClient({
           data-testid="one-chord-away-section"
           className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-3"
         >
-          <h2 className="text-base font-bold text-amber-300">
+          <h2 className="text-base font-bold text-amber-800 dark:text-amber-300">
             1 Chord Away — Quick Unlocks
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {filteredResult.oneAway.map(({ song, missingChords }) => (
               <div
                 key={song.id}
-                className="rounded-xl border border-amber-500/30 bg-surface-900 p-4 flex items-center justify-between gap-3"
+                className="rounded-xl border border-amber-500/30 bg-white dark:bg-surface-900 p-4 flex items-center justify-between gap-3"
               >
                 <div>
                   <div className="font-semibold text-sm">{song.title}</div>
-                  <div className="text-xs text-amber-300">
+                  <div className="text-xs text-amber-800 dark:text-amber-300">
                     Learn <strong>{missingChords[0]}</strong> to unlock
                   </div>
                 </div>
                 <Link
                   href="/chords"
-                  className="min-h-[44px] px-3.5 rounded-xl border border-amber-500/40 text-xs font-semibold flex items-center"
+                  className="min-h-[44px] px-3.5 rounded-xl border border-amber-600/40 dark:border-amber-500/40 text-xs font-semibold flex items-center"
                 >
                   Learn {missingChords[0]}
                 </Link>
@@ -379,12 +397,15 @@ export function SongsClient({
       {importOpen && (
         <div
           role="dialog"
+          aria-modal="true"
           aria-label="Import Custom ChordPro"
+          onClick={() => setImportOpen(false)}
           className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
         >
           <form
             onSubmit={handleCustomImport}
-            className="w-full max-w-xl rounded-2xl border border-slate-700 bg-surface-900 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-900 p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold">Import Custom ChordPro Song</h2>
@@ -392,14 +413,17 @@ export function SongsClient({
                 type="button"
                 onClick={() => setImportOpen(false)}
                 aria-label="Close import modal"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-surface-800"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-surface-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {importError && (
-              <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">
+              <div
+                role="alert"
+                className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300"
+              >
                 {importError}
               </div>
             )}
@@ -411,21 +435,21 @@ export function SongsClient({
               value={customContent}
               onChange={(e) => setCustomContent(e.target.value)}
               rows={9}
-              className="w-full rounded-xl border border-slate-700 bg-surface-950 p-3 font-mono text-xs"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-surface-950 p-3 font-mono text-xs"
             />
 
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setImportOpen(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-700 text-sm"
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={importing}
-                className="min-h-[44px] px-5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold"
+                className="min-h-[44px] px-5 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-white text-sm font-semibold"
               >
                 {importing ? "Importing..." : "Save to My Library"}
               </button>

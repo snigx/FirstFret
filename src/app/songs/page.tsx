@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentSessionUser } from "@/lib/auth";
-import { getCachedPublicSongs } from "@/lib/catalog-cache";
+import { getCachedPublicSongSummaries } from "@/lib/catalog-cache";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
 import { SongsClient, type SongLibraryItem } from "@/components/SongsClient";
@@ -10,7 +10,11 @@ export default async function SongsPage({
 }: {
   searchParams: Promise<{ playableOnly?: string }>;
 }) {
-  const user = await getCurrentSessionUser();
+  const [user, publicSongs, sp] = await Promise.all([
+    getCurrentSessionUser(),
+    getCachedPublicSongSummaries(),
+    searchParams,
+  ]);
   if (!user) {
     redirect("/login");
   }
@@ -18,7 +22,6 @@ export default async function SongsPage({
     redirect("/onboarding");
   }
 
-  const sp = await searchParams;
   const activeInstrument = user.settings.activeInstrument;
   const guitarProfile = user.instrumentProfiles.find(
     (p) => p.instrument === "GUITAR"
@@ -27,13 +30,26 @@ export default async function SongsPage({
     (p) => p.instrument === "UKULELE"
   );
 
-  const [publicSongs, customSongs] = await Promise.all([
-    getCachedPublicSongs(),
-    prisma.song.findMany({
-      where: { isPublic: false, createdByUserId: user.id },
-      orderBy: [{ level: "asc" }, { title: "asc" }],
-    }),
-  ]);
+  const customSongs = await prisma.song.findMany({
+    where: { isPublic: false, createdByUserId: user.id },
+    orderBy: [{ level: "asc" }, { title: "asc" }],
+    select: {
+      id: true,
+      slug: true,
+      title: true,
+      artist: true,
+      instrument: true,
+      ukuleleType: true,
+      level: true,
+      bpm: true,
+      timeSignature: true,
+      tuningId: true,
+      capo: true,
+      strummingPattern: true,
+      requiredChords: true,
+      isPublic: true,
+    },
+  });
   const allSongs = [...customSongs, ...publicSongs];
 
   const songsByInstrument: Record<"GUITAR" | "UKULELE", SongLibraryItem[]> = {

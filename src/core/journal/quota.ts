@@ -10,6 +10,58 @@ export type JournalMilestoneTag =
   | "DAY_90"
   | "CUSTOM";
 
+const ALLOWED_AUDIO_MIMES = new Set([
+  "audio/webm",
+  "audio/mp4",
+  "audio/m4a",
+  "audio/x-m4a",
+  "audio/ogg",
+  "audio/wav",
+  "audio/wave",
+  "audio/x-wav",
+  "audio/mpeg",
+]);
+
+const ALLOWED_VIDEO_MIMES = new Set(["video/webm", "video/mp4"]);
+
+export function getBaseMimeType(mimeType: string): string {
+  return mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+export function isAllowedJournalMimeType(
+  mimeType: string,
+  mediaType?: JournalMediaType
+): boolean {
+  const base = getBaseMimeType(mimeType);
+  if (!base) return false;
+  if (mediaType === "AUDIO") return ALLOWED_AUDIO_MIMES.has(base);
+  if (mediaType === "VIDEO") return ALLOWED_VIDEO_MIMES.has(base);
+  return ALLOWED_AUDIO_MIMES.has(base) || ALLOWED_VIDEO_MIMES.has(base);
+}
+
+export function sanitizeJournalPlaybackMime(
+  mimeType: string,
+  mediaType?: string
+): string {
+  const base = getBaseMimeType(mimeType);
+  if (ALLOWED_AUDIO_MIMES.has(base) || ALLOWED_VIDEO_MIMES.has(base)) {
+    return base;
+  }
+  return mediaType === "VIDEO" ? "video/webm" : "audio/webm";
+}
+
+export function isValidJournalStoragePath(
+  userId: string,
+  storagePath: string
+): boolean {
+  if (!userId || storagePath.includes("..")) return false;
+  const escapedId = userId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(
+    `^journal/${escapedId}/\\d{10,16}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(webm|m4a|mp4|wav)$`
+  );
+  return pattern.test(storagePath);
+}
+
 export interface JournalQuotaResult {
   allowed: boolean;
   reason?: string;

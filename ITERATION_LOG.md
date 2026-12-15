@@ -462,3 +462,33 @@ This file records every implementation iteration in chronological order per `PRD
     - `/jam`: Lighthouse Accessibility **100** (`Passed: 31, Failed: 0`, `"Tap any fret dot to audition note"` contrast fixed), Best Practices **100**, SEO **100**, Agentic Browsing **100**.
     - Console, Network & Form Attributes: `0` `/favicon.ico` `404`s, `0` console/runtime errors, `0` HTTP `>= 400` responses, and `0` DevTools `"A form field element should have an id or name attribute"` warnings across `/`, `/login`, `/signup`, `/tuner`, `/chords`, `/fretboard`, `/dashboard`, `/jam`, `/practice`, `/songs`, `/journal`, `/ear-training`, and `/settings`.
     - `/dashboard` Performance Trace & Navigation Timings: LCP improved from `5,828 ms` → **`4,964 ms`** (`TTFB: 12 ms`, `Element render delay: 4,951 ms` over remote Sydney Supabase DB, `CLS: 0.00`); SPA sidebar navigations (`/practice` → `/songs` → `/journal` → `/ear-training`) measured **`~1s`**; onboarding/auth DB round-trips measured `~8–14s` locally due to remote `ap-southeast-2` RTT.
+
+
+## Iteration 16 — 2026-12-15 18:25
+- **Agent / Author**: Gemini Hydrogen
+- **Reference**: Continuous Improvement Loop (Supabase Security/Perf Hardening, SSR Parallelization, Audio Coordination, Bundle Optimization, Prisma Resilience, Light Mode Contrast, VexFlow & A11y Fixes, Full Live Chrome + E2E Verification)
+- **What Was Added / Changed**:
+  - **Database Security, Connection Resilience & Transaction Timeout (`prisma/migrations/20261214113600_security_rls_and_perf_indexes/`, `src/lib/prisma.ts`, `src/app/api/journal/route.ts`, `src/lib/instrument-profile.ts`)**:
+    - Applied RLS policies across all 17 `public` tables and added 11 covering indexes; configured `buildSafeDatabaseUrl()` to cap `connection_limit=10` on PgBouncer/Supavisor URLs, cached `globalForPrisma.prisma` unconditionally in production as well as development, and retried idempotent `READ_OPERATIONS` on transient `P1017` closed-connection errors.
+    - Added `{ maxWait: 10_000, timeout: 25_000 }` to the interactive `prisma.$transaction(...)` in `POST /api/journal` so remote Supabase round-trips never hit Prisma's 5s `P2028` transaction expiration.
+    - Extracted `ensureInstrumentProfile()` (`src/lib/instrument-profile.ts`) and shared `loadAnnotatedSrsQueue()` (`src/lib/srs-queue.ts`) to eliminate redundant `upsert` writes and duplicate SRS queue logic across SSR and API routes.
+  - **SSR Parallelization, Bundle Size & Audio Coordination (`src/app/{dashboard,practice,songs,learn,journal}/`, `src/lib/catalog-cache.ts`, `src/audio/audio-coordinator.ts`, `src/core/dsp/chromagram-fft.ts`)**:
+    - Consolidated shared catalog queries via `getCachedPublicSongSummaries()`, parallelized `/dashboard` and `/practice` initial data loading (`OMC_PRESET_PAIRS` shared in `src/core/practice/routine.ts` with `PracticeClient.tsx` to skip redundant mount fetches).
+    - Converted top-level `"smplr"` imports in `sound-engine.ts` and `jam-engine.ts` to lazy dynamic `import("smplr")` calls; reused scratch typed-array buffers inside `chromagram-fft.ts` while returning non-aliased output arrays.
+    - Added `registerAudioStopper` / `stopOtherAudio` / `stopAllCoordinatedAudio` in `src/audio/audio-coordinator.ts` across Metronome, Jam Tracks, Local Looper, Rhythm Trainer, Song Player, and Practice tabs.
+  - **UI, Light Mode Contrast, VexFlow & WCAG 2.5.3 Accessibility Fixes**:
+    - Extracted shared `src/core/practice/drill-labels.ts` (`formatDrillDisplayName`, `formatMasteryDisplayName`, `formatSprintTarget`) so `FRETBOARD_SPRINT` records and legacy mastery rows render `"Fretboard Sprint (Note Locations)"` cleanly on `/dashboard`; formatted `/journal` compare dropdown labels (`milestoneTag.replace("_", " ")`); synced `/practice` header `displayFocusSummary` dynamically with live `srsCards`; added `id`/`name` attributes on `/songs` search/filter controls and removed conflicting `relative` class on mobile `<header>` in `AppShell.tsx`.
+    - Fixed Light Mode contrast (`brand-700`/`slate-600`/`slate-700`/`emerald-700` light variants) across `JamTrackClient.tsx`, `FretboardClient.tsx`, `SongPlayerClient.tsx`, `LocalLooperClient.tsx`, `SongsClient.tsx`, `ChordsClient.tsx`, `HeadstockSvg.tsx`, `TunerClient.tsx`, `GuestHeader.tsx`, and `PracticeClient.tsx`; removed opacity-dropping `animate-pulse` from `TunerMeter.tsx` `"Tap to Start Tuning"` CTA.
+    - Updated `VexTabSnippet.tsx` to measure `svg.getBBox()` after rendering onto a tall temporary canvas and set a tight vertical `viewBox` + Light/Dark CSS styling, fixing bottom clipping of the `TAB` clef `B` glyph.
+    - Updated `FullNeckFretboard.tsx` to render `<svg role={onFretClick ? "group" : "img"}>` and separate each interactive `<g role="button">` (`<rect>` + `<circle>`) from its sibling decorative `<text aria-hidden="true" style={{ pointerEvents: "none" }}>`, exposing all 96 focusable cell buttons cleanly while eliminating `label-content-name-mismatch` across all label modes.
+    - Added regression unit tests in `src/tests/unit/iteration-audit-fixes.test.ts`.
+- **Verification Outputs (Post-Final Edit)**:
+  - `npm run typecheck`: Passed (`0` errors).
+  - `npm run lint`: Passed (`No ESLint warnings or errors`).
+  - `npm run test:unit`: Passed (`13` test files, `72/72` tests in `1.09s`).
+  - `npm run build`: Passed (`Next.js 15.5.29`, `39/39` routes + `public/worklets/{pitch,onset,chroma}-processor.js` + `public/models/basic-pitch/`).
+  - `npx playwright test --reporter=list`: Passed (**`19/19`** in `6.2m` against production server on `http://localhost:3000` with `DATABASE_URL` overridden in-process to Supabase Session Mode `:5432` from `.env`'s `DIRECT_URL` + `connection_limit=10`, without modifying `.env`).
+  - **Live Chrome Verification (`1440×900` Desktop & `390×844` Phone, Dark & Light Mode, user `liveqa-1797334400@firstfret.test`)**:
+    - `0` console errors and `0` HTTP `>= 400` responses across full multi-route audit + targeted post-edit re-checks.
+    - Lighthouse Accessibility **100** (`Failed: 0`, zero `label-content-name-mismatch`, zero contrast failures) across `/dashboard`, `/jam`, `/fretboard` (`Note Names`, `Scale Degrees`, `CAGED Zones`), `/songs`, `/songs/[songId]`, `/songs/local-looper`, `/tuner`, `/learn/guitar/...`, `/journal`, and `/practice`.
+    - Confirmed `role="group"` fretboard tree exposes all 96 `button` cells (`Tab` + `Enter` and pointer clicks verified), `VexTabSnippet` `TAB` clef renders unclipped in Light and Dark modes, and `390×844` phone views + mobile drawer + Metronome dock show zero horizontal overflow.

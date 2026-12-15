@@ -6,14 +6,15 @@ import {
   clearFailedLogins,
   createSession,
   DUMMY_PASSWORD_HASH,
+  MAX_PASSWORD_LENGTH,
   normalizeEmail,
   recordFailedLogin,
   verifyPassword,
 } from "@/lib/auth";
 
 const loginSchema = z.object({
-  email: z.string().min(1),
-  password: z.string().min(1),
+  email: z.string().min(1).max(254),
+  password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 });
 
 export async function POST(request: NextRequest) {

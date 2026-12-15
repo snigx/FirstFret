@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { Drum, Minus, Pause, Play, Plus, X } from "lucide-react";
 import {
   GROOVE_LABELS,
@@ -94,7 +94,7 @@ export function MetronomePanel({ compact = false }: { compact?: boolean }) {
         max={220}
         value={bpm}
         onChange={(e) => setBpm(Number(e.target.value))}
-        className="w-full accent-brand-500 min-h-[32px]"
+        className="w-full accent-brand-500 min-h-[44px] cursor-pointer"
       />
 
       <div className="grid grid-cols-2 gap-2.5">
@@ -196,9 +196,33 @@ export function MetronomePanel({ compact = false }: { compact?: boolean }) {
 export function MetronomeDock() {
   const { isPlaying, bpm, isDrawerOpen, toggleDrawer, setDrawerOpen } =
     useMetronomeStore();
+  const dockContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawerOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (
+        dockContainerRef.current &&
+        !dockContainerRef.current.contains(e.target as Node)
+      ) {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+    };
+  }, [isDrawerOpen, setDrawerOpen]);
 
   return (
-    <div className="relative inline-flex items-center">
+    <div ref={dockContainerRef} className="relative inline-flex items-center">
       <button
         type="button"
         onClick={toggleDrawer}
@@ -218,8 +242,9 @@ export function MetronomeDock() {
       {isDrawerOpen && (
         <div
           role="dialog"
+          aria-modal="true"
           aria-label="Precision Metronome"
-          className="fixed top-[68px] xl:top-16 right-3 sm:right-6 z-50 w-[min(360px,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-900 shadow-2xl p-4 space-y-3"
+          className="fixed top-[68px] xl:top-16 right-3 sm:right-6 z-50 w-[min(360px,calc(100vw-1.5rem))] max-h-[calc(100vh-84px)] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-900 shadow-2xl p-4 space-y-3"
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-semibold text-sm">

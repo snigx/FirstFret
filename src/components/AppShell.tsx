@@ -67,13 +67,16 @@ export function AppShell({
   const [moreNavOpen, setMoreNavOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [switchingInstrument, setSwitchingInstrument] = useState(false);
+  const [shellError, setShellError] = useState<string | null>(null);
   const inFlightSwitchRef = useRef<Promise<void> | null>(null);
   const switchingInstrumentRef = useRef(false);
   const pendingNavHrefRef = useRef<string | null>(null);
+  const mobileHeaderRef = useRef<HTMLElement | null>(null);
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
 
   const {
+    hydrated: storeHydrated,
     activeInstrument,
     handedness,
     theme,
@@ -81,6 +84,10 @@ export function AppShell({
     setTheme,
     hydrate,
   } = useAppStore();
+
+  const effectiveTheme = storeHydrated
+    ? theme
+    : (initialSettings?.theme ?? theme);
 
   const lastConfirmedInstrumentRef = useRef<InstrumentType>(
     initialSettings?.activeInstrument ?? activeInstrument
@@ -96,14 +103,33 @@ export function AppShell({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMoreNavOpen(false);
     };
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (
+        mobileHeaderRef.current &&
+        !mobileHeaderRef.current.contains(e.target as Node)
+      ) {
+        setMoreNavOpen(false);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+    };
   }, [moreNavOpen]);
 
   useEffect(() => {
     if (initialSettings && !switchingInstrumentRef.current) {
       lastConfirmedInstrumentRef.current = initialSettings.activeInstrument;
       hydrate(initialSettings);
+      try {
+        localStorage.setItem("ff_theme", initialSettings.theme);
+      } catch {
+        // Ignore storage failures
+      }
     }
   }, [initialSettings, hydrate]);
 
@@ -115,12 +141,19 @@ export function AppShell({
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === "dark") {
+    if (effectiveTheme === "dark") {
       root.classList.add("dark");
     } else {
       root.classList.remove("dark");
     }
-  }, [theme]);
+    if (storeHydrated) {
+      try {
+        localStorage.setItem("ff_theme", effectiveTheme);
+      } catch {
+        // Ignore storage failures
+      }
+    }
+  }, [effectiveTheme, storeHydrated]);
 
   async function handleInstrumentSwitch(next: InstrumentType) {
     if (inFlightSwitchRef.current) {
@@ -130,6 +163,7 @@ export function AppShell({
       return;
     }
 
+    setShellError(null);
     switchingInstrumentRef.current = true;
     setSwitchingInstrument(true);
     setActiveInstrument(next);
@@ -158,6 +192,7 @@ export function AppShell({
       })
       .catch(() => {
         setActiveInstrument(lastConfirmedInstrumentRef.current);
+        setShellError("Could not switch instrument right now. Restored saved choice.");
         const queuedHref = pendingNavHrefRef.current;
         pendingNavHrefRef.current = null;
         if (queuedHref && queuedHref !== pathnameRef.current) {
@@ -199,18 +234,46 @@ export function AppShell({
   }
 
   async function handleThemeToggle() {
-    const next = theme === "dark" ? "light" : "dark";
+    const prev = effectiveTheme;
+    const next = prev === "dark" ? "light" : "dark";
+    setShellError(null);
     setTheme(next);
-    await fetch("/api/me/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ theme: next }),
-    }).catch(() => {});
+    try {
+      localStorage.setItem("ff_theme", next);
+    } catch {
+      // Ignore storage failures
+    }
+    try {
+      const res = await fetch("/api/me/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: next }),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+    } catch {
+      setTheme(prev);
+      try {
+        localStorage.setItem("ff_theme", prev);
+      } catch {
+        // Ignore storage failures
+      }
+      setShellError("Could not save theme preference right now. Restored previous theme.");
+    }
   }
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    window.location.assign("/login");
+    setShellError(null);
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      window.location.assign("/login");
+    } catch {
+      setShellError("Unable to log out right now. Please try again.");
+    }
   }
 
   return (
@@ -322,7 +385,7 @@ export function AppShell({
               aria-label="Toggle theme"
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-surface-800"
             >
-              {theme === "dark" ? (
+              {effectiveTheme === "dark" ? (
                 <Sun className="h-5 w-5" />
               ) : (
                 <Moon className="h-5 w-5" />
@@ -341,7 +404,10 @@ export function AppShell({
       </aside>
 
       {/* Phone & iPad Top Header (< xl) */}
-      <header className="xl:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-surface-900/95 backdrop-blur relative">
+      <header
+        ref={mobileHeaderRef}
+        className="xl:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-surface-900/95 backdrop-blur"
+      >
         <Link
           href="/dashboard"
           onClick={(e) => handleNavClick(e, "/dashboard")}
@@ -466,12 +532,12 @@ export function AppShell({
               }}
               className="w-full flex items-center gap-3 px-3 min-h-[44px] rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-surface-800"
             >
-              {theme === "dark" ? (
+              {effectiveTheme === "dark" ? (
                 <Sun className="h-4 w-4 shrink-0" />
               ) : (
                 <Moon className="h-4 w-4 shrink-0" />
               )}
-              <span>{theme === "dark" ? "Light Mode" : "Dark Mode"}</span>
+              <span>{effectiveTheme === "dark" ? "Light Mode" : "Dark Mode"}</span>
             </button>
             <button
               type="button"
@@ -494,6 +560,22 @@ export function AppShell({
           <div className="flex justify-end mb-2">
             <MetronomeDock />
           </div>
+          {shellError && (
+            <div
+              role="alert"
+              className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300"
+            >
+              <span>{shellError}</span>
+              <button
+                type="button"
+                aria-label="Dismiss alert"
+                onClick={() => setShellError(null)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-red-500/15"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           {children}
         </div>
       </main>

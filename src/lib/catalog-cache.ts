@@ -33,6 +33,32 @@ export const getCachedPublicSongs = unstable_cache(
   { revalidate: 3600, tags: ["songs"] }
 );
 
+export const getCachedPublicSongSummaries = unstable_cache(
+  async () =>
+    prisma.song.findMany({
+      where: { isPublic: true },
+      orderBy: [{ level: "asc" }, { title: "asc" }],
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        artist: true,
+        instrument: true,
+        ukuleleType: true,
+        level: true,
+        bpm: true,
+        timeSignature: true,
+        tuningId: true,
+        capo: true,
+        strummingPattern: true,
+        requiredChords: true,
+        isPublic: true,
+      },
+    }),
+  ["firstfret-public-song-summaries-v1"],
+  { revalidate: 3600, tags: ["songs"] }
+);
+
 export async function getCachedPublicSongById(songId: string) {
   const publicSongs = await getCachedPublicSongs();
   return publicSongs.find((s) => s.id === songId) ?? null;

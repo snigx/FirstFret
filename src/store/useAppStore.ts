@@ -50,5 +50,15 @@ export const useAppStore = create<AppState>((set) => ({
   setNoMicMode: (noMicMode) => set({ noMicMode }),
   setAudioLatencyOffsetMs: (audioLatencyOffsetMs) => set({ audioLatencyOffsetMs }),
   setZenMode: (zenMode) => set({ zenMode }),
-  hydrate: (partial) => set((state) => ({ ...state, ...partial, hydrated: true })),
+  hydrate: (partial) =>
+    set((state) => {
+      const next = { ...state };
+      for (const [key, value] of Object.entries(partial)) {
+        if (value !== undefined) {
+          (next as Record<string, unknown>)[key] = value;
+        }
+      }
+      next.hydrated = true;
+      return next;
+    }),
 }));

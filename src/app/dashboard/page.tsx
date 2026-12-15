@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 import { getSessionAccount } from "@/lib/auth";
-import { getCachedAllLessons, getCachedPublicSongs } from "@/lib/catalog-cache";
+import {
+  getCachedAllLessons,
+  getCachedPublicSongSummaries,
+} from "@/lib/catalog-cache";
 import { prisma } from "@/lib/prisma";
 import {
   DashboardClient,
@@ -8,6 +11,10 @@ import {
 } from "@/components/DashboardClient";
 import { getTuningById } from "@/core/tunings/presets";
 import { generateDailyRoutine } from "@/core/practice/routine";
+import {
+  formatMasteryDisplayName,
+  formatSprintTarget,
+} from "@/core/practice/drill-labels";
 import { filterPlayableSongs } from "@/core/chordpro";
 
 export const dynamic = "force-dynamic";
@@ -30,32 +37,49 @@ function formatDrillEntry(drillType: string, targetKey: string, score: number) {
     drillType === "CHORD_CHROMAGRAM"
       ? targetKey.split("-").join(", ")
       : drillType === "FRETBOARD_SPRINT"
-        ? targetKey
-            .toLowerCase()
-            .replace(/_/g, " ")
-            .replace(/\b\w/g, (c) => c.toUpperCase())
+        ? formatSprintTarget(targetKey)
         : targetKey.replace(/-/g, " ↔ ");
 
-  const formattedScore =
+  const formattedScore = formatDrillScore(drillType, score);
+
+  return { label, formattedTarget, formattedScore };
+}
+
+function formatDrillScore(drillType: string, score: number): string {
+  if (
     drillType === "CHORD_CHROMAGRAM" ||
     drillType === "RHYTHM_LOCK" ||
     drillType === "SILENT_BARS" ||
     drillType === "RHYTHM_PYRAMID"
-      ? `${score}%`
-      : drillType === "OMC" || drillType === "PERFECT_FAST"
-        ? `${score} / min`
-        : drillType === "FRETBOARD_SPRINT"
-          ? `${score} hits`
-          : `${score}`;
+  ) {
+    return `${score}%`;
+  }
+  if (drillType === "OMC" || drillType === "PERFECT_FAST") {
+    return `${score} / min`;
+  }
+  if (drillType === "FRETBOARD_SPRINT") {
+    return `${score} hits`;
+  }
+  return `${score}`;
+}
 
-  return { label, formattedTarget, formattedScore };
+function formatMasteryMetric(
+  skillKey: string,
+  bestMetric: number | null,
+  masteryScore: number
+): string {
+  if (bestMetric === null || bestMetric === undefined) {
+    return `${masteryScore}% mastery`;
+  }
+  const prefix = skillKey.split(":")[0]?.toUpperCase() ?? "";
+  return `${formatDrillScore(prefix, bestMetric)} (${masteryScore}%)`;
 }
 
 export default async function DashboardPage() {
   const [user, allLessons, publicSongs] = await Promise.all([
     getSessionAccount(),
     getCachedAllLessons(),
-    getCachedPublicSongs(),
+    getCachedPublicSongSummaries(),
   ]);
   if (!user) {
     redirect("/login");
@@ -64,13 +88,17 @@ export default async function DashboardPage() {
     redirect("/onboarding");
   }
 
-  const [profiles, customSongs, recentDrills, progressCounts, earScores] =
+  const [profiles, customSongs, recentDrills, earScores] =
     await Promise.all([
       prisma.instrumentProfile.findMany({
         where: { userId: user.id },
         include: {
           knownChords: { select: { chordName: true } },
           skillMasteries: true,
+          lessonProgress: {
+            where: { completed: true },
+            select: { lessonId: true },
+          },
         },
       }),
       prisma.song.findMany({
@@ -106,14 +134,6 @@ export default async function DashboardPage() {
           score: true,
         },
       }),
-      prisma.userLessonProgress.groupBy({
-        by: ["profileId"],
-        where: {
-          completed: true,
-          profile: { userId: user.id },
-        },
-        _count: { id: true },
-      }),
       prisma.earTrainingScore.findMany({
         where: { userId: user.id },
         orderBy: { recordedAt: "desc" },
@@ -126,9 +146,6 @@ export default async function DashboardPage() {
       }),
     ]);
 
-  const progressCountByProfile = new Map(
-    progressCounts.map((row) => [row.profileId, row._count.id])
-  );
   const dailyGoalMinutes = user.settings.dailyGoalMinutes;
   const routineDuration =
     dailyGoalMinutes === 10 || dailyGoalMinutes === 20 || dailyGoalMinutes === 30
@@ -141,20 +158,39 @@ export default async function DashboardPage() {
     const profile = profiles.find((p) => p.instrument === instrument);
     const tuning = profile ? getTuningById(profile.activeTuningId) : undefined;
     const targetLevel = profile?.level ?? "BEGINNER";
+    const completedLessonIds = new Set(
+      profile?.lessonProgress.map((p) => p.lessonId) ?? []
+    );
 
-    const recommendedLessons = allLessons
-      .filter((l) => l.instrument === instrument && l.level === targetLevel)
+    const sameLevelUnfinished = allLessons
+      .filter(
+        (l) =>
+          l.instrument === instrument &&
+          l.level === targetLevel &&
+          !completedLessonIds.has(l.id)
+      )
       .sort(
         (a, b) => a.moduleNumber - b.moduleNumber || a.lessonOrder - b.lessonOrder
-      )
-      .slice(0, 3)
-      .map((l) => ({
-        id: l.id,
-        moduleNumber: l.moduleNumber,
-        estimatedMinutes: l.estimatedMinutes,
-        title: l.title,
-        teachesChords: l.teachesChords,
-      }));
+      );
+    const anyLevelUnfinished =
+      sameLevelUnfinished.length > 0
+        ? sameLevelUnfinished
+        : allLessons
+            .filter(
+              (l) => l.instrument === instrument && !completedLessonIds.has(l.id)
+            )
+            .sort(
+              (a, b) =>
+                a.moduleNumber - b.moduleNumber || a.lessonOrder - b.lessonOrder
+            );
+
+    const recommendedLessons = anyLevelUnfinished.slice(0, 3).map((l) => ({
+      id: l.id,
+      moduleNumber: l.moduleNumber,
+      estimatedMinutes: l.estimatedMinutes,
+      title: l.title,
+      teachesChords: l.teachesChords,
+    }));
 
     const songs = [
       ...customSongs.filter((s) => s.instrument === instrument),
@@ -192,9 +228,14 @@ export default async function DashboardPage() {
       .slice(0, 4)
       .map((s) => ({
         id: s.id,
-        displayName: s.displayName,
+        displayName: formatMasteryDisplayName(s.skillKey, s.displayName),
         bestMetric: s.bestMetric,
         masteryScore: s.masteryScore,
+        formattedMetric: formatMasteryMetric(
+          s.skillKey,
+          s.bestMetric,
+          s.masteryScore
+        ),
       }));
 
     const instDrills = recentDrills
@@ -219,9 +260,7 @@ export default async function DashboardPage() {
         })),
       },
       knownChordCount: knownChordNames.length,
-      completedLessonsCount: profile
-        ? (progressCountByProfile.get(profile.id) ?? 0)
-        : 0,
+      completedLessonsCount: completedLessonIds.size,
       earAccuracy,
       playableSongsCount: playableSongs.length,
       topMasteries,

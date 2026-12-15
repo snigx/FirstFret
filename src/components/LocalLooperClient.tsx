@@ -11,11 +11,11 @@ import {
   RotateCcw,
   Upload,
 } from "lucide-react";
+import { stopOtherAudio, registerAudioStopper } from "@/audio/audio-coordinator";
 import {
   LocalStretchEngine,
   type LoadedLocalAudioInfo,
 } from "@/audio/local-stretch-engine";
-import { useMetronomeStore } from "@/store/useMetronomeStore";
 
 const MAX_LOCAL_AUDIO_BYTES = 50 * 1024 * 1024;
 
@@ -88,7 +88,11 @@ export function LocalLooperClient() {
   const [draggingOver, setDraggingOver] = useState(false);
 
   useEffect(() => {
+    const unregister = registerAudioStopper("local-looper", () => {
+      void engineRef.current?.pause();
+    });
     return () => {
+      unregister();
       engineRef.current?.destroy();
       engineRef.current = null;
     };
@@ -108,9 +112,16 @@ export function LocalLooperClient() {
     try {
       const engine = engineRef.current ?? new LocalStretchEngine();
       engineRef.current = engine;
-      const info = await engine.loadFile(file, name, (pos) => {
-        setPositionSec(pos);
-      });
+      const info = await engine.loadFile(
+        file,
+        name,
+        (pos) => {
+          setPositionSec(pos);
+        },
+        (playing) => {
+          setIsPlaying(playing);
+        }
+      );
       setAudioInfo(info);
       setPositionSec(0);
       setLoopStartSec(0);
@@ -131,13 +142,21 @@ export function LocalLooperClient() {
   async function handleTogglePlay() {
     const engine = engineRef.current;
     if (!engine || !audioInfo) return;
-    if (isPlaying) {
-      await engine.pause();
+    setErrorMsg(null);
+    try {
+      if (isPlaying) {
+        await engine.pause();
+        setIsPlaying(false);
+      } else {
+        stopOtherAudio("local-looper");
+        await engine.play(positionSec);
+        setIsPlaying(true);
+      }
+    } catch (err) {
       setIsPlaying(false);
-    } else {
-      useMetronomeStore.getState().stop();
-      await engine.play(positionSec);
-      setIsPlaying(true);
+      setErrorMsg(
+        err instanceof Error ? err.message : "Unable to play local audio track."
+      );
     }
   }
 
@@ -171,7 +190,7 @@ export function LocalLooperClient() {
         <div>
           <Link
             href="/songs"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-400 hover:underline mb-1 min-h-[44px]"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-400 hover:underline mb-1 min-h-[44px]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Song Library</span>
@@ -206,13 +225,13 @@ export function LocalLooperClient() {
         }`}
       >
         <div className="mx-auto h-12 w-12 rounded-2xl bg-brand-500/15 flex items-center justify-center">
-          <FileAudio className="h-6 w-6 text-brand-400" />
+          <FileAudio className="h-6 w-6 text-brand-700 dark:text-brand-400" />
         </div>
         <div className="space-y-1">
           <h2 className="font-bold text-base">
             {audioInfo ? `Loaded: ${audioInfo.fileName}` : "Drop an MP3, WAV, or M4A track from your device"}
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             {audioInfo
               ? `${formatClock(audioInfo.durationSeconds)} · ${audioInfo.sampleRate} Hz · Pitch locked at original key`
               : "Decodes straight inside Web Audio memory — nothing leaves your device."}
@@ -230,6 +249,7 @@ export function LocalLooperClient() {
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
+            e.target.value = "";
             if (f) void handleLoadBlobOrFile(f, f.name);
           }}
         />
@@ -292,7 +312,7 @@ export function LocalLooperClient() {
             </button>
           </div>
 
-          <span className="font-mono text-sm text-slate-300">
+          <span className="font-mono text-sm text-slate-700 dark:text-slate-300">
             {formatClock(positionSec)} / {formatClock(audioInfo?.durationSeconds ?? 0)}
           </span>
         </div>
@@ -319,7 +339,7 @@ export function LocalLooperClient() {
               <span className="text-sm font-bold">
                 Speed: <span data-testid="local-looper-tempo-value">{tempoPct}%</span>
               </span>
-              <span className="ml-2 text-xs text-emerald-400 font-semibold">
+              <span className="ml-2 text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
                 Pitch Preserved (0 semitones)
               </span>
             </div>
@@ -383,7 +403,7 @@ export function LocalLooperClient() {
             onClick={() => void updateLoop(!loopEnabled, loopStartSec, loopEndSec)}
             className={`min-h-[44px] px-4 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
               loopEnabled
-                ? "border-emerald-500 bg-emerald-500/20 text-emerald-300"
+                ? "border-emerald-500 bg-emerald-500/20 text-emerald-800 dark:text-emerald-300"
                 : "border-slate-300 dark:border-slate-700"
             }`}
           >

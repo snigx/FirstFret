@@ -103,11 +103,17 @@ export class MetronomeEngine {
     return this.ctx ? this.ctx.currentTime : null;
   }
 
+  private startSeq = 0;
+
   async start(initialConfig?: Partial<MetronomeConfig>): Promise<void> {
     if (initialConfig) this.setConfig(initialConfig);
     if (this.running) return;
 
-    this.ctx = await getAudioContext();
+    const seq = ++this.startSeq;
+    const ctx = await getAudioContext();
+    if (seq !== this.startSeq) return;
+
+    this.ctx = ctx;
     this.running = true;
     this.currentBeat = 0;
     this.currentSub = 0;
@@ -130,6 +136,7 @@ export class MetronomeEngine {
   }
 
   stop(): void {
+    this.startSeq += 1;
     this.running = false;
     this.worker?.postMessage("stop");
     if (this.rafId !== null) {

@@ -272,7 +272,7 @@ export function ChordChromagramDrill({
           <h2 className="text-lg font-bold">
             Open-Chord Chromagram Verification (4096-pt FFT)
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             Skips 80 ms pick transient, folds 75–1200 Hz harmonics, averages 4 frames &amp; checks cosine similarity against Tonal chord templates. No-Mic Play-Along remains the default in Songs.
           </p>
         </div>
@@ -307,7 +307,7 @@ export function ChordChromagramDrill({
       {noMicMode && (
         <div
           data-testid="chroma-no-mic-banner"
-          className="rounded-xl border border-brand-500/40 bg-brand-500/10 p-3 text-xs text-brand-200"
+          className="rounded-xl border border-brand-500/40 bg-brand-500/10 p-3 text-xs text-brand-800 dark:text-brand-200"
         >
           No-Mic Mode is active in Settings — microphone capture is paused. Tap{" "}
           <strong>Hear</strong> below to reference chord shapes, or disable No-Mic Mode in Settings.
@@ -349,7 +349,7 @@ export function ChordChromagramDrill({
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/50 p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs text-slate-400">Target Open/Barre Chord</p>
+              <p className="text-xs text-slate-600 dark:text-slate-400">Target Open/Barre Chord</p>
               <p className="text-2xl font-bold">{targetChord}</p>
             </div>
             {voicing && (
@@ -364,7 +364,7 @@ export function ChordChromagramDrill({
                 }}
                 className="min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5"
               >
-                <Volume2 className="h-4 w-4 text-brand-400" />
+                <Volume2 className="h-4 w-4 text-brand-700 dark:text-brand-400" />
                 <span>Hear</span>
               </button>
             )}
@@ -381,29 +381,29 @@ export function ChordChromagramDrill({
         <div className="space-y-4">
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-surface-800/50 p-4 space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-400">
+              <span className="font-semibold text-slate-600 dark:text-slate-400">
                 12-Pitch-Class Chromagram (75–1200 Hz)
               </span>
-              <span className="font-mono font-bold text-brand-400">
+              <span className="font-mono font-bold text-brand-700 dark:text-brand-400">
                 Hits: {hits} / {attempts}
               </span>
             </div>
 
-            <div className="grid grid-cols-12 gap-1 items-end h-28 pt-2">
+            <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5 sm:gap-1 items-end pt-2">
               {CHROMA_PITCH_CLASSES.map((pc, idx) => {
                 const pct = Math.min(100, Math.round((liveChroma[idx] ?? 0) * 100));
                 return (
                   <div
                     key={pc}
-                    className="flex flex-col items-center gap-1 h-full justify-end"
+                    className="flex flex-col items-center gap-1 justify-end"
                   >
-                    <div className="w-full bg-slate-200 dark:bg-surface-700 rounded-t h-20 flex items-end overflow-hidden">
+                    <div className="w-full bg-slate-200 dark:bg-surface-700 rounded-t h-16 sm:h-20 flex items-end overflow-hidden">
                       <div
                         className="w-full bg-brand-500 transition-all duration-75"
                         style={{ height: `${Math.max(4, pct)}%` }}
                       />
                     </div>
-                    <span className="text-[10px] font-mono text-slate-400">
+                    <span className="text-[10px] font-mono text-slate-600 dark:text-slate-400">
                       {pc}
                     </span>
                   </div>
@@ -416,8 +416,8 @@ export function ChordChromagramDrill({
             <div
               className={`rounded-xl border p-3.5 text-sm flex items-center justify-between ${
                 isCorrectMatch
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                  : "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                  : "border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200"
               }`}
             >
               <div>
@@ -460,7 +460,7 @@ export function ChordChromagramDrill({
             <p
               role="alert"
               data-testid="chroma-save-error"
-              className="text-xs text-red-400 font-medium"
+              className="text-xs text-red-700 dark:text-red-400 font-medium"
             >
               {saveError}
             </p>
@@ -468,7 +468,7 @@ export function ChordChromagramDrill({
           {savedNotice && (
             <p
               data-testid="chroma-saved-notice"
-              className="text-xs text-emerald-400 font-medium"
+              className="text-xs text-emerald-700 dark:text-emerald-400 font-medium"
             >
               {savedNotice}
             </p>

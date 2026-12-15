@@ -91,7 +91,7 @@ export function TunerMeter({
             type="button"
             data-testid="tuner-mic-toggle"
             onClick={onToggleMic}
-            className="min-h-[56px] min-w-[220px] px-7 py-4 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-base shadow-[0_0_24px_rgba(194,65,12,0.35)] flex items-center justify-center gap-2.5 animate-pulse"
+            className="min-h-[56px] min-w-[220px] px-7 py-4 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-base shadow-[0_0_24px_rgba(194,65,12,0.35)] flex items-center justify-center gap-2.5"
           >
             <Mic className="h-5 w-5" />
             <span>Tap to Start Tuning</span>
@@ -119,9 +119,9 @@ export function TunerMeter({
                 !reading
                   ? "text-slate-400 dark:text-slate-600"
                   : isInTune
-                    ? "text-emerald-400"
+                    ? "text-emerald-700 dark:text-emerald-400"
                     : isNear
-                      ? "text-amber-400"
+                      ? "text-amber-600 dark:text-amber-400"
                       : "text-slate-900 dark:text-white"
               }`}
             >
@@ -179,9 +179,9 @@ export function TunerMeter({
               </div>
             </div>
 
-            <div className="flex justify-between text-[11px] font-mono text-slate-400 px-1">
+            <div className="flex justify-between text-[11px] font-mono text-slate-600 dark:text-slate-400 px-1">
               <span>-50¢ Flat</span>
-              <span className="text-emerald-400 font-bold">0¢</span>
+              <span className="text-emerald-700 dark:text-emerald-400 font-bold">0¢</span>
               <span>+50¢ Sharp</span>
             </div>
           </div>
@@ -193,10 +193,10 @@ export function TunerMeter({
               !reading
                 ? "border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-medium"
                 : isInTune
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                   : isNear
-                    ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
-                    : "border-red-500/40 bg-red-500/15 text-red-300"
+                    ? "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                    : "border-red-500/40 bg-red-500/15 text-red-700 dark:text-red-300"
             }`}
           >
             {!reading ? (
@@ -246,15 +246,15 @@ export function TunerMeter({
                 key={s.stringNumber}
                 className={`rounded-lg py-1.5 px-1 text-center text-xs font-bold border transition-colors ${
                   tuned
-                    ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-400"
+                    ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                     : active
-                      ? "border-brand-500 bg-brand-500/15 text-brand-400"
-                      : "border-slate-200 dark:border-slate-800 text-slate-400"
+                      ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
+                      : "border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
                 }`}
               >
                 <div className="flex items-center justify-center gap-0.5">
                   <span>{s.note}</span>
-                  {tuned && <Check className="h-3 w-3 text-emerald-400" />}
+                  {tuned && <Check className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />}
                 </div>
               </div>
             );

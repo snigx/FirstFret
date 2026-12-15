@@ -40,6 +40,7 @@ export interface DashboardInstrumentView {
     displayName: string;
     bestMetric: number | null;
     masteryScore: number;
+    formattedMetric: string;
   }>;
   recentDrills: Array<{
     id: string;
@@ -88,6 +89,7 @@ export function DashboardClient({
 }: DashboardClientProps) {
   const storeHydrated = useAppStore((s) => s.hydrated);
   const storeInstrument = useAppStore((s) => s.activeInstrument);
+  const storeZenMode = useAppStore((s) => s.zenMode);
   const activeInstrument = storeHydrated
     ? storeInstrument
     : initialSettings.activeInstrument;
@@ -95,7 +97,7 @@ export function DashboardClient({
   const view = viewsByInstrument[activeInstrument] ?? viewsByInstrument.GUITAR;
   const showWeek1Card =
     view.levelLabel === "beginner" && !week1GuideDismissed && withinWeek1;
-  const isZenMode = initialSettings.zenMode;
+  const isZenMode = storeHydrated ? storeZenMode : initialSettings.zenMode;
 
   return (
     <AppShell
@@ -301,7 +303,7 @@ export function DashboardClient({
                   <div className="flex items-center justify-between text-sm font-semibold">
                     <span>{skill.displayName}</span>
                     <span className="text-brand-700 dark:text-brand-400">
-                      {skill.bestMetric ?? 0} / min ({skill.masteryScore}%)
+                      {skill.formattedMetric}
                     </span>
                   </div>
                   <div className="h-2 rounded-full bg-slate-200 dark:bg-surface-700 overflow-hidden">
@@ -352,9 +354,17 @@ export function DashboardClient({
           </div>
 
           {view.recommendedLessons.length === 0 ? (
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Run <code className="text-brand-700 dark:text-brand-400">npm run db:seed</code> to load the 3-tier Guitar &amp; Ukulele curriculum.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-600/25 bg-emerald-50 dark:bg-emerald-500/10 p-4 text-sm text-emerald-900 dark:text-emerald-200">
+              <span>
+                You&apos;ve completed all recommended lessons for {activeInstrument === "GUITAR" ? "Guitar" : "Ukulele"}! Keep sharpening your songs, ear training, and speed drills.
+              </span>
+              <Link
+                href="/learn"
+                className="min-h-[44px] px-4 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold flex items-center"
+              >
+                Browse Curriculum
+              </Link>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {view.recommendedLessons.map((lesson) => (

@@ -21,12 +21,20 @@ export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized);
 }
 
+export const MAX_PASSWORD_LENGTH = 128;
+
 export function validatePasswordStrength(password: string): {
   valid: boolean;
   error?: string;
 } {
   if (password.length < 8) {
     return { valid: false, error: "Password must be at least 8 characters long." };
+  }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    return {
+      valid: false,
+      error: `Password must be at most ${MAX_PASSWORD_LENGTH} characters long.`,
+    };
   }
   if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
     return {

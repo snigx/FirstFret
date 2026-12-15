@@ -36,14 +36,17 @@ export function SettingsClient({
   const [zenMode, setLocalZenMode] = useState(initialZenMode);
   const [dailyGoal, setDailyGoal] = useState(initialDailyGoal);
   const [latencyOffset, setLatencyOffset] = useState(initialLatencyOffset);
-  const [status, setStatus] = useState<string | null>(null);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [changePwOpen, setChangePwOpen] = useState(false);
+  const [savingPw, setSavingPw] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
-  const [pwMessage, setPwMessage] = useState<string | null>(null);
+  const [pwMessage, setPwMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [measuredLatencyMs, setMeasuredLatencyMs] = useState<number | null>(null);
   const [calibratingPingMs, setCalibratingPingMs] = useState<number | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -88,50 +91,86 @@ export function SettingsClient({
 
   async function savePreferences(e: React.FormEvent) {
     e.preventDefault();
+    if (savingPrefs) return;
+    setSavingPrefs(true);
     setStatus(null);
-    const res = await fetch("/api/me/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        handedness,
-        theme,
-        noMicMode,
-        dailyGoalMinutes: dailyGoal,
-        audioLatencyOffsetMs: latencyOffset,
-        zenMode,
-      }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/me/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          handedness,
+          theme,
+          noMicMode,
+          dailyGoalMinutes: dailyGoal,
+          audioLatencyOffsetMs: latencyOffset,
+          zenMode,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { error?: string } | null;
+        setStatus({
+          ok: false,
+          text: err?.error ?? "Failed to save preferences.",
+        });
+        return;
+      }
       setHandedness(handedness);
       setTheme(theme);
       setNoMicMode(noMicMode);
       setAudioLatencyOffsetMs(latencyOffset);
       setZenMode(zenMode);
+      try {
+        localStorage.setItem("ff_theme", theme);
+      } catch {
+        // Ignore storage errors
+      }
       getMetronomeEngine().setConfig({ visualOffsetMs: latencyOffset });
-      setStatus("Preferences saved.");
-    } else {
-      setStatus("Failed to save preferences.");
+      setStatus({ ok: true, text: "Preferences saved." });
+    } catch {
+      setStatus({ ok: false, text: "Network error while saving preferences." });
+    } finally {
+      setSavingPrefs(false);
     }
   }
 
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
+    if (savingPw) return;
+    setSavingPw(true);
     setPwMessage(null);
-    const res = await fetch("/api/auth/change-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setCurrentPassword("");
-      setNewPassword("");
-      setShowCurrentPassword(false);
-      setShowNewPassword(false);
-      setChangePwOpen(false);
-      setPwMessage("Password updated. Other sessions have been signed out.");
-    } else {
-      setPwMessage(data.error || "Unable to update password.");
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (res.ok) {
+        setCurrentPassword("");
+        setNewPassword("");
+        setShowCurrentPassword(false);
+        setShowNewPassword(false);
+        setChangePwOpen(false);
+        setPwMessage({
+          ok: true,
+          text: "Password updated. Other sessions have been signed out.",
+        });
+      } else {
+        setPwMessage({
+          ok: false,
+          text: data?.error || "Unable to update password.",
+        });
+      }
+    } catch {
+      setPwMessage({
+        ok: false,
+        text: "Network error while updating password.",
+      });
+    } finally {
+      setSavingPw(false);
     }
   }
 
@@ -150,13 +189,14 @@ export function SettingsClient({
         <h2 className="text-lg font-semibold">Practice &amp; Display Preferences</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="block text-sm font-medium">Playing Hand</label>
+          <fieldset className="space-y-1.5">
+            <legend className="block text-sm font-medium mb-1.5">Playing Hand</legend>
             <div className="grid grid-cols-2 gap-2">
               {(["RIGHT", "LEFT"] as const).map((h) => (
                 <button
                   key={h}
                   type="button"
+                  aria-pressed={handedness === h}
                   onClick={() => setLocalHandedness(h)}
                   className={`min-h-[44px] rounded-xl border text-sm font-medium ${handedness === h
                     ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
@@ -167,15 +207,16 @@ export function SettingsClient({
                 </button>
               ))}
             </div>
-          </div>
+          </fieldset>
 
-          <div className="space-y-1.5">
-            <label className="block text-sm font-medium">Theme</label>
+          <fieldset className="space-y-1.5">
+            <legend className="block text-sm font-medium mb-1.5">Theme</legend>
             <div className="grid grid-cols-2 gap-2">
               {(["dark", "light"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
+                  aria-pressed={theme === t}
                   onClick={() => setLocalTheme(t)}
                   className={`min-h-[44px] rounded-xl border text-sm font-medium capitalize ${theme === t
                     ? "border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-400"
@@ -186,7 +227,7 @@ export function SettingsClient({
                 </button>
               ))}
             </div>
-          </div>
+          </fieldset>
         </div>
 
         <label htmlFor="settings-no-mic-mode" className="flex items-center justify-between gap-4 min-h-[44px] cursor-pointer">
@@ -238,7 +279,7 @@ export function SettingsClient({
               step={5}
               value={dailyGoal}
               onChange={(e) => setDailyGoal(Number(e.target.value))}
-              className="w-full accent-brand-500"
+              className="w-full min-h-[44px] accent-brand-500"
             />
           </div>
 
@@ -255,7 +296,7 @@ export function SettingsClient({
               step={10}
               value={latencyOffset}
               onChange={(e) => setLatencyOffset(Number(e.target.value))}
-              className="w-full accent-brand-500 min-h-[36px]"
+              className="w-full min-h-[44px] accent-brand-500"
             />
           </div>
         </div>
@@ -270,7 +311,7 @@ export function SettingsClient({
               <div className="text-sm font-semibold">
                 Bluetooth &amp; Audio Latency Calibration
               </div>
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-slate-600 dark:text-slate-400">
                 Detected output latency:{" "}
                 {measuredLatencyMs !== null ? `${measuredLatencyMs} ms` : "Run test to detect"}
               </div>
@@ -281,7 +322,7 @@ export function SettingsClient({
                 onClick={() => void runCalibrationBeep()}
                 className="min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5"
               >
-                <Volume2 className="h-4 w-4 text-brand-400" />
+                <Volume2 className="h-4 w-4 text-brand-700 dark:text-brand-400" />
                 <span>Play Sync Beep</span>
               </button>
               <button
@@ -296,8 +337,8 @@ export function SettingsClient({
           </div>
 
           {measuredLatencyMs !== null && measuredLatencyMs >= 80 && (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200">
-              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <span>
                 High audio output latency detected (common on Bluetooth headphones). Wired headphones or USB audio interfaces provide the tightest rhythm &amp; mic timing.
               </span>
@@ -308,11 +349,23 @@ export function SettingsClient({
         <div className="flex items-center gap-3">
           <button
             type="submit"
-            className="min-h-[44px] px-6 rounded-xl bg-brand-500 hover:bg-brand-600 text-sm font-semibold text-white"
+            disabled={savingPrefs}
+            className="min-h-[44px] px-6 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-sm font-semibold text-white"
           >
-            Save Preferences
+            {savingPrefs ? "Saving..." : "Save Preferences"}
           </button>
-          {status && <span className="text-sm text-emerald-400">{status}</span>}
+          {status && (
+            <span
+              role={status.ok ? "status" : "alert"}
+              className={`text-sm font-medium ${
+                status.ok
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-red-700 dark:text-red-400"
+              }`}
+            >
+              {status.text}
+            </span>
+          )}
         </div>
       </form>
 
@@ -323,14 +376,23 @@ export function SettingsClient({
         >
           <div className="space-y-1">
             <h2 className="text-base font-semibold flex items-center gap-2">
-              <Lock className="h-4 w-4 text-slate-400" />
+              <Lock className="h-4 w-4 text-slate-500 dark:text-slate-400" />
               <span>Password &amp; Security</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Update your account password anytime (minimum 8 characters with a letter and number).
             </p>
             {pwMessage && (
-              <p className="text-sm text-emerald-400 font-medium pt-1">{pwMessage}</p>
+              <p
+                role={pwMessage.ok ? "status" : "alert"}
+                className={`text-sm font-medium pt-1 ${
+                  pwMessage.ok
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-red-700 dark:text-red-400"
+                }`}
+              >
+                {pwMessage.text}
+              </p>
             )}
           </div>
           <button
@@ -374,7 +436,7 @@ export function SettingsClient({
                 type="button"
                 aria-label={showCurrentPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowCurrentPassword((v) => !v)}
-                className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-200"
+                className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
               >
                 {showCurrentPassword ? (
                   <EyeOff className="h-4 w-4" />
@@ -405,7 +467,7 @@ export function SettingsClient({
                 type="button"
                 aria-label={showNewPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowNewPassword((v) => !v)}
-                className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-200"
+                className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
               >
                 {showNewPassword ? (
                   <EyeOff className="h-4 w-4" />
@@ -419,9 +481,10 @@ export function SettingsClient({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              className="min-h-[44px] px-6 rounded-xl bg-brand-500 hover:bg-brand-600 text-sm font-semibold text-white"
+              disabled={savingPw}
+              className="min-h-[44px] px-6 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:opacity-50 text-sm font-semibold text-white"
             >
-              Update Password
+              {savingPw ? "Updating..." : "Update Password"}
             </button>
             <button
               type="button"
@@ -437,23 +500,45 @@ export function SettingsClient({
             >
               Cancel
             </button>
-            {pwMessage && <span className="text-sm text-brand-400">{pwMessage}</span>}
+            {pwMessage && (
+              <span
+                role={pwMessage.ok ? "status" : "alert"}
+                className={`text-sm font-medium ${
+                  pwMessage.ok
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-red-700 dark:text-red-400"
+                }`}
+              >
+                {pwMessage.text}
+              </span>
+            )}
           </div>
         </form>
       )}
 
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 flex items-center justify-between gap-4">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold">Session</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Sign out of FirstFret on this device.
           </p>
+          {sessionError && (
+            <p role="alert" className="text-xs text-red-700 dark:text-red-400 pt-1">
+              {sessionError}
+            </p>
+          )}
         </div>
         <button
           type="button"
           onClick={async () => {
-            await fetch("/api/auth/logout", { method: "POST" });
-            window.location.assign("/login");
+            setSessionError(null);
+            try {
+              const res = await fetch("/api/auth/logout", { method: "POST" });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              window.location.assign("/login");
+            } catch {
+              setSessionError("Unable to log out right now. Please try again.");
+            }
           }}
           className="min-h-[44px] px-5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-surface-800 text-sm font-semibold shrink-0"
         >

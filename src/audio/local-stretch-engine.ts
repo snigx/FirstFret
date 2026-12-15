@@ -24,16 +24,25 @@ export class LocalStretchEngine {
   private loopStartSec = 0;
   private loopEndSec = 0;
   private onPositionChange?: (posSec: number) => void;
+  private onPlayStateChange?: (playing: boolean) => void;
 
   async loadFile(
     file: File | Blob,
     fileName: string,
-    onPositionChange?: (posSec: number) => void
+    onPositionChange?: (posSec: number) => void,
+    onPlayStateChange?: (playing: boolean) => void
   ): Promise<LoadedLocalAudioInfo> {
     this.stop();
     this.onPositionChange = onPositionChange;
+    this.onPlayStateChange = onPlayStateChange;
 
     const ctx = await getAudioContext();
+    if (this.ctx && this.ctx !== ctx) {
+      this.stretchNode?.disconnect();
+      this.gainNode?.disconnect();
+      this.stretchNode = null;
+      this.gainNode = null;
+    }
     this.ctx = ctx;
 
     const arrayBuffer = await file.arrayBuffer();
@@ -82,7 +91,7 @@ export class LocalStretchEngine {
         this.durationSec > 0 &&
         clamped >= this.durationSec - 0.05
       ) {
-        this.pause();
+        void this.pause();
       }
     });
 
@@ -108,17 +117,20 @@ export class LocalStretchEngine {
 
     this.currentPositionSec = pos;
     this.isPlaying = true;
+    this.onPlayStateChange?.(true);
     await this.applySchedule(pos);
   }
 
   async pause(): Promise<void> {
     if (!this.stretchNode) return;
     this.isPlaying = false;
+    this.onPlayStateChange?.(false);
     await this.stretchNode.stop();
   }
 
   stop(): void {
     this.isPlaying = false;
+    this.onPlayStateChange?.(false);
     this.currentPositionSec = this.loopEnabled ? this.loopStartSec : 0;
     if (this.stretchNode) {
       void this.stretchNode.stop();
